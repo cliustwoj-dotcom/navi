@@ -1,0 +1,127 @@
+// 남은 장소를 모아 순서를 정하고 두 가지 길을 비교한다.
+import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs } from './plan.js';
+import { PRACTICE_START } from './places.js';
+import { solveRoute } from './solver.js';
+import { getKey, ordersOn, state, vehicleSpec } from './store.js';
+import { routeThrough, timeMatrix } from './tmap.js';
+
+export const MAX_STOPS = 20;
+
+export const stopsOf = (day) => ordersOn(day).flatMap((order) => order.stops.map((stop) => ({
+  ...stop, order, orderId: order.id, due: dueTime(stop.deadline, order.date, order.createdAt),
+})));
+export const pendingOf = (day) => stopsOf(day).filter((s) => !s.doneAt);
+
+let manualStart = null;
+export const setStart = (place) => (manualStart = place);
+
+export function currentPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('no geolocation'));
+    navigator.geolocation.getCurrentPosition((p) => resolve({ name: '현재 위치', lat: p.coords.latitude, lon: p.coords.longitude }), reject,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  });
+}
+
+export class NeedStart extends Error {}
+
+async function findStart() {
+  if (manualStart) return manualStart;
+  if (!getKey()) return PRACTICE_START;
+  try {
+    return await currentPosition();
+  } catch {
+    throw new NeedStart('현재 위치를 알 수 없어요.');
+  }
+}
+
+const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+// 이동 시간표를 받고 가장 좋은 순서를 정한다.
+export async function findRoute(day, returning) {
+  const stops = pendingOf(day);
+  if (!stops.length) throw new Error('들를 곳이 없어요.');
+  if (stops.length > MAX_STOPS) throw new Error(`한 번에 ${MAX_STOPS}곳까지 계산할 수 있어요. 지금은 ${stops.length}곳이에요.`);
+  const start = await findStart();
+  const end = returning ? state.garage : null;
+  const points = [start, ...stops.map((s) => s.place), ...(end ? [end] : [])];
+  const key = getKey();
+  const rough = roughMatrix(points);
+  let matrix = rough;
+  let roughOrder = true;
+  if (key) {
+    try {
+      matrix = (await timeMatrix(key, points)).map((row, i) => row.map((v, j) => v ?? rough[i][j]));
+      roughOrder = false;
+    } catch (error) {
+      // 키나 인터넷 문제는 뒤의 계산도 안 되므로 바로 알린다.
+      if ([0, 401, 403].includes(error.status)) throw error;
+    }
+  }
+  await nextFrame();
+  const now = Date.now();
+  const n = stops.length;
+  const solved = solveRoute({
+    stops: buildConstraints(stops).map((after, i) => ({ after, deadline: stops[i].due == null ? null : (stops[i].due - now) / 1000 })),
+    cost: matrix.slice(0, n + 1).map((row) => row.slice(0, n + 1)),
+    endCost: end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null,
+  });
+  if (!solved) throw new Error('맨 먼저와 맨 나중 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
+  return compareRoutes({ day, stops, start, end, matrix, roughOrder, best: solved.order }, solved.order);
+}
+
+function roughRoute(points, legs) {
+  let distance = 0;
+  for (let i = 1; i < points.length; i++) distance += haversine(points[i - 1], points[i]) * ROUGH_DETOUR;
+  return { time: legs.reduce((a, b) => a + b, 0), distance, fare: 0, line: points.map((p) => [p.lat, p.lon]) };
+}
+
+// 정해진 순서로 무료도로와 유료도로를 비교한다. 손으로 순서를 바꾼 뒤에도 쓴다.
+export async function compareRoutes(base, sequence) {
+  const { stops, start, end, matrix } = base;
+  const nodes = [0, ...sequence.map((i) => i + 1), ...(end ? [stops.length + 1] : [])];
+  const legs = nodes.slice(1).map((node, i) => matrix[nodes[i]][node]);
+  const points = [start, ...sequence.map((i) => stops[i].place), ...(end ? [end] : [])];
+  const key = getKey();
+  const routes = {};
+  if (!key) {
+    routes.free = roughRoute(points, legs);
+  } else {
+    // 같은 곳이 이어지면 한 번만 보낸다.
+    const distinct = points.filter((p, i) => i === 0 || haversine(points[i - 1], p) > 5);
+    if (distinct.length < 2) {
+      routes.free = { time: 0, distance: 0, fare: 0, line: [] };
+    } else {
+      const [free, toll] = await Promise.allSettled(['1', '2'].map((option) => routeThrough(key, distinct, option, vehicleSpec(), new Date())));
+      if (free.status === 'fulfilled') routes.free = free.value;
+      if (toll.status === 'fulfilled') routes.toll = toll.value;
+      if (!routes.free && !routes.toll) throw free.reason;
+    }
+  }
+  return { base, sequence, legs, routes, ...chooseRoute(routes.free, routes.toll, state.toll.limit), practice: !key, at: Date.now() };
+}
+
+export function schedule(draft, option, from = Date.now()) {
+  const legs = scaleLegs(draft.legs, draft.routes[option].time);
+  const times = arrivals(legs, from);
+  return draft.sequence.map((i, k) => ({ stop: draft.base.stops[i], arrival: times[k], late: lateMinutes(draft.base.stops[i].due, times[k]) }));
+}
+
+// 확정한 경로를 저장할 모양으로 바꾼다.
+export function confirmPlan(draft, option) {
+  const route = draft.routes[option];
+  state.plan = {
+    day: draft.base.day, stops: draft.sequence.map((i) => draft.base.stops[i].id), legs: scaleLegs(draft.legs, route.time),
+    anchor: Date.now(), line: route.line.map(([a, b]) => [+a.toFixed(5), +b.toFixed(5)]), start: draft.base.start, end: draft.base.end,
+    total: draft.sequence.length, option, stale: false, practice: draft.practice, undo: null,
+  };
+}
+
+// 진행 중인 경로의 남은 장소와 도착 예정 시간
+export function remaining() {
+  const { plan } = state;
+  if (!plan) return [];
+  const all = new Map(stopsOf(plan.day).map((s) => [s.id, s]));
+  const times = arrivals(plan.legs, plan.anchor);
+  return plan.stops.map((id, i) => ({ stop: all.get(id), arrival: times[i], late: lateMinutes(all.get(id)?.due, times[i]) })).filter((r) => r.stop);
+}

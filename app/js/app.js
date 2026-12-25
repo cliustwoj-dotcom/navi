@@ -1,0 +1,628 @@
+import { PRACTICE_PLACES } from './places.js';
+import { pickupsFirst, tollTip } from './plan.js';
+import { compareRoutes, confirmPlan, findRoute, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
+import { dayKey, deletePhoto, getKey, getPhoto, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
+import { searchPlaces, tmapLink } from './tmap.js';
+import { ask, clock, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
+
+const app = document.getElementById('app');
+const KIND = { P: '픽업', D: '배송' };
+const WEEK = '일월화수목금토';
+const btn = (text, cls, onclick, more) => h('button', { type: 'button', class: `btn ${cls}`, onclick, ...more }, text);
+const link = (text, onclick) => h('button', { type: 'button', class: 'link', onclick }, text);
+const kind = (k) => h('span', { class: `kind ${k}` }, KIND[k]);
+const clockBox = () => h('span', { class: 'clock', 'data-clock': true }, clock(new Date()));
+
+function persist() {
+  if (!save()) toast('저장하지 못했어요. 휴대폰 저장 공간을 확인해 주세요.');
+}
+
+// 자정을 넘겨 운행 중이면 시작한 날의 주문을 계속 쓴다.
+function workDay() {
+  const { plan } = state;
+  return plan && plan.day !== dayKey() && remaining().length ? plan.day : dayKey();
+}
+
+// ---- 화면 이동 ----
+const views = {};
+let draft = null; // 비교 중인 경로
+let editing = null; // 작성 중인 주문 { order, isNew }
+let target = null; // 검색 결과가 들어갈 곳 { title, kind, back, set }
+let run = 0;
+
+const go = (name) => (location.hash === `#${name}` ? render() : (location.hash = name));
+function render() {
+  run++;
+  let name = location.hash.slice(1) || 'home';
+  if (!views[name]) name = 'home';
+  if (!state.setup && !['car', 'toll', 'key'].includes(name)) name = 'car';
+  dropMap();
+  document.getElementById('sheet').close();
+  const { view, after } = views[name]();
+  app.replaceChildren(...[view].flat(Infinity).filter(Boolean));
+  scrollTo(0, 0);
+  after?.();
+}
+const head = (title, back) => h('header', { class: 'head' },
+  back ? h('button', { type: 'button', class: 'icon', 'aria-label': '뒤로', onclick: () => go(back) }, icon('back')) : h('span', { style: 'width:16px' }),
+  h('h1', null, title), clockBox());
+const mapBox = (height) => h('div', { class: 'map', style: `height:${height}px`, role: 'img', 'aria-label': '들를 곳 지도' });
+const pinsOf = (rows, offset = 0) => rows.map((r, i) => ({ ...r.stop.place, kind: r.stop.kind, label: i + 1 + offset }));
+
+// ---- 1 오늘 ----
+let picked = null; // 오늘 화면에서 고른 요일
+views.home = () => {
+  const today = workDay();
+  const day = picked ?? today;
+  const now = new Date();
+  const orders = ordersOn(day);
+  const pending = pendingOf(day);
+  const isToday = day === today;
+  const sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+  const box = mapBox(230);
+  const left = isToday ? state.orders.filter((o) => o.date < today && o.stops.some((s) => !s.doneAt)) : [];
+  const running = isToday && state.plan && remaining().length > 0;
+  const view = [
+    h('div', { class: 'now' },
+      h('div', null, h('div', { class: 'day' }, `${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEK[now.getDay()]}요일`), clockBox()),
+      h('div', { class: 'links' }, link('설정', () => go('settings')), link('달력', () => go('calendar')))),
+    h('div', { class: 'week' }, [...WEEK].map((name, i) => {
+      const d = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + i);
+      const key = dayKey(d);
+      return h('button', { type: 'button', class: key === day ? 'on' : null, 'aria-pressed': String(key === day), onclick: () => { picked = key === today ? null : key; render(); } }, name, h('b', null, String(d.getDate())));
+    })),
+    box,
+    h('div', { class: 'body', style: 'padding-top:14px' },
+      h('div', { class: 'between', style: 'padding-bottom:10px' },
+        h('h1', null, `${isToday ? '오늘' : `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`} 주문 ${orders.length}건`),
+        h('span', { class: 'sub' }, pending.length ? `남은 곳 ${pending.length}곳` : orders.length ? '모두 완료' : '')),
+      orders.map((o) => {
+        const drops = o.stops.filter((s) => s.kind === 'D');
+        const done = o.stops.every((s) => s.doneAt);
+        const due = o.stops.find((s) => s.deadline && !s.doneAt)?.deadline;
+        return h('button', { type: 'button', class: `item${done ? ' done' : ''}`, onclick: () => { editing = { order: structuredClone(o), isNew: false }; go('order'); } },
+          h('span', { class: 'b', style: 'flex:none' }, `주문 ${o.no}`),
+          h('span', { class: 'grow' }, `${o.stops[0].place.name} → ${drops[0].place.name}${drops.length > 1 ? ` 외 ${drops.length - 1}곳` : ''}`),
+          h('span', { class: 'sub' }, done ? '완료' : due ? `${due}까지` : ''));
+      }),
+      !orders.length && h('p', { class: 'note' }, '아직 주문이 없어요. "주문 등록"을 눌러 픽업할 곳과 배송할 곳을 넣어 주세요.'),
+      left.length > 0 && h('div', { class: 'note between' }, `지난 날짜에 남은 주문 ${left.length}건`, link('오늘로 옮기기', () => {
+        left.forEach((o) => { o.no = nextNo(today); o.date = today; });
+        persist();
+        render();
+      })),
+      !getKey() && h('p', { class: 'note' }, '연습 중이에요. 설정에서 TMAP 키를 넣으면 실제 주소와 도로로 계산해요.'),
+      isToday && h('div', { class: 'foot' },
+        running && btn('운행 이어가기', 'go', () => go('drive')),
+        h('div', { class: 'two' },
+          btn([icon('plus'), '주문 등록'], '', newOrder),
+          btn(running ? '경로 다시 찾기' : '경로 찾기', running ? '' : 'main', startSearch, { disabled: !pending.length })))),
+  ];
+  return { view, after: () => drawMap(box, stopsOf(day).map((s) => ({ ...s.place, kind: s.kind, off: Boolean(s.doneAt) }))) };
+};
+
+// ---- 2 주문 등록 ----
+const nextNo = (day) => Math.max(0, ...ordersOn(day).map((o) => o.no)) + 1;
+const newStop = (k) => ({ id: newId(), kind: k, place: null, deadline: null, pos: null, memo: '', doneAt: null, photos: [] });
+function newOrder() {
+  const day = workDay();
+  editing = { isNew: true, order: { id: newId(), no: nextNo(day), date: day, createdAt: Date.now(), stops: [newStop('P'), newStop('D')] } };
+  go('order');
+}
+function pickPlace(stop) {
+  target = { title: `${KIND[stop.kind]}할 곳 찾기`, kind: stop.kind, note: `누른 곳이 주문서의 ${KIND[stop.kind]} 칸에 들어가요.`, back: 'order', set: (place) => { stop.place = place; } };
+  go('search');
+}
+
+views.order = () => {
+  if (!editing) return views.home();
+  const { order, isNew } = editing;
+  const firstEmpty = order.stops.find((s) => !s.place);
+  const chip = (text, on, onclick) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Boolean(on)), onclick }, text);
+  const stopBox = (stop) => {
+    if (!stop.place) {
+      return h('button', { type: 'button', class: `slot ${stop.kind}${stop === firstEmpty ? ' next' : ''}`, onclick: () => pickPlace(stop) }, kind(stop.kind), h('span', { class: 'grow' }, `${KIND[stop.kind]}할 곳을 찾으세요`), icon('search'));
+    }
+    const setPos = (pos) => { stop.pos = stop.pos === pos ? null : pos; keepScroll(); };
+    return h('div', { class: 'stop' },
+      h('div', { class: 'row' }, kind(stop.kind),
+        h('div', { class: 'grow' }, h('div', { class: 'b', style: 'font-size:18px' }, stop.place.name), h('div', { class: 'sub' }, stop.doneAt ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr)),
+        !stop.doneAt && link('변경', () => pickPlace(stop))),
+      !stop.doneAt && h('div', { class: 'chips' },
+        chip(stop.deadline ? `${stop.deadline}까지` : '도착 시간', stop.deadline, () => askTime(stop)),
+        chip('맨 먼저', stop.pos === 'first', () => setPos('first')), chip('맨 나중', stop.pos === 'last', () => setPos('last')),
+        chip('메모', stop.memo, () => askMemo(stop))),
+      stop.memo && h('div', { class: 'sub' }, `메모: ${stop.memo}`));
+  };
+  const drops = order.stops.filter((s) => s.kind === 'D');
+  const extra = drops.length > 1 && drops.at(-1).doneAt == null;
+  return { view: [
+    head('주문 등록', 'home'),
+    h('div', { class: 'body' },
+      h('div', { class: 'between', style: 'margin:4px 0 12px' }, h('h2', { style: 'font-size:20px' }, `주문 ${order.no}`),
+        !isNew && link('주문 삭제', removeOrder)),
+      h('div', { class: 'stack' }, order.stops.map(stopBox),
+        !firstEmpty && btn([icon('plus'), '배송지 더 넣기'], '', () => { const s = newStop('D'); order.stops.push(s); pickPlace(s); }),
+        extra && link('마지막 배송지 빼기', () => { order.stops.pop(); render(); })),
+      h('div', { class: 'foot' }, btn('주문 저장', 'main', saveOrder, { disabled: Boolean(firstEmpty) }))),
+  ] };
+};
+function keepScroll() {
+  const y = scrollY;
+  render();
+  scrollTo(0, y);
+}
+function askTime(stop) {
+  const input = h('input', { type: 'time', class: 'field', id: 'due', value: stop.deadline ?? '' });
+  const done = (value) => { stop.deadline = value || null; closeSheet(); keepScroll(); };
+  openSheet(h('h2', null, '몇 시까지 도착해야 하나요?'), h('label', { class: 'name', for: 'due' }, '도착 시간'), input,
+    btn('확인', 'main', () => done(input.value)), btn('시간 없음', '', () => done(null)));
+}
+function askMemo(stop) {
+  const input = h('textarea', { class: 'field', id: 'memo', rows: 3, maxlength: 200, placeholder: '공동현관, 연락처 등' });
+  input.value = stop.memo;
+  openSheet(h('h2', null, `${stop.place.name} 메모`), h('label', { class: 'name', for: 'memo' }, '메모'), input,
+    btn('확인', 'main', () => { stop.memo = input.value.trim(); closeSheet(); keepScroll(); }));
+}
+function saveOrder() {
+  const { order, isNew } = editing;
+  const others = pendingOf(order.date).filter((s) => s.orderId !== order.id).length;
+  if (others + order.stops.filter((s) => !s.doneAt).length > MAX_STOPS) return toast(`한 번에 ${MAX_STOPS}곳까지 등록할 수 있어요.`);
+  if (isNew) {
+    state.orders.push(order);
+  } else {
+    const at = state.orders.findIndex((o) => o.id === order.id);
+    const before = state.orders[at];
+    const shape = (o) => JSON.stringify(o.stops.map((s) => [s.id, s.place, s.deadline, s.pos]));
+    if (state.plan && shape(before) !== shape(order)) state.plan.stale = true;
+    state.orders[at] = order;
+  }
+  editing = null;
+  persist();
+  toast(`주문 ${order.no}번을 저장했어요.`);
+  go('home');
+}
+async function removeOrder() {
+  const { order } = editing;
+  if (!await ask(`주문 ${order.no}번을 삭제할까요?`, '사진과 메모도 함께 지워지고 되돌릴 수 없어요.', '삭제')) return;
+  state.orders = state.orders.filter((o) => o.id !== order.id);
+  if (state.plan) {
+    state.plan.stale = true;
+    state.plan.undo = null;
+  }
+  order.stops.flatMap((s) => s.photos).forEach((id) => deletePhoto(id).catch(() => {}));
+  editing = null;
+  persist();
+  go('home');
+}
+
+// ---- 장소 찾기 ----
+views.search = () => {
+  if (!target) return views.home();
+  const list = h('div', { 'aria-live': 'polite' });
+  const input = h('input', { class: 'field', type: 'search', enterkeyhint: 'search', 'aria-label': '주소나 상호', placeholder: '주소나 상호', autocomplete: 'off' });
+  const choose = (place) => { target.set({ name: place.name, addr: place.addr, lat: place.lat, lon: place.lon }); go(target.back); };
+  const show = (places, title) => list.replaceChildren(
+    title ? h('div', { class: 'sub', style: 'padding-bottom:8px' }, title) : '',
+    ...places.map((p) => h('button', { type: 'button', class: 'item', style: 'min-height:70px', onclick: () => choose(p) }, h('span', null, h('b', null, p.name), h('small', null, p.addr)))));
+  const recent = () => {
+    const seen = new Map();
+    for (const o of [...state.orders].reverse()) for (const s of o.stops) if (!seen.has(s.place.name + s.place.addr)) seen.set(s.place.name + s.place.addr, s.place);
+    return [...seen.values()].slice(0, 8);
+  };
+  const start = () => {
+    if (!getKey()) show(PRACTICE_PLACES, '연습용 장소예요. 하나를 골라 보세요.');
+    else show(recent(), recent().length ? '최근에 간 곳' : '');
+  };
+  let turn = 0;
+  const find = async () => {
+    const text = input.value.trim();
+    const mine = ++turn;
+    if (!text) return start();
+    if (!getKey()) {
+      const found = PRACTICE_PLACES.filter((p) => p.name.includes(text.replace(/\s/g, '')));
+      return show(found, found.length ? '' : '연습용 장소에 없어요. 설정에서 TMAP 키를 넣으면 모든 주소를 찾을 수 있어요.');
+    }
+    list.replaceChildren(h('p', { class: 'sub' }, '찾는 중이에요…'));
+    try {
+      const found = await searchPlaces(getKey(), text);
+      if (mine === turn) show(found, found.length ? '' : '찾은 곳이 없어요. 도로명 주소나 다른 이름으로 찾아 보세요.');
+    } catch (error) {
+      if (mine === turn) list.replaceChildren(h('p', { class: 'warn' }, error.message));
+    }
+  };
+  const form = h('form', { class: 'search', onsubmit: (e) => { e.preventDefault(); input.blur(); find(); } }, input,
+    h('button', { class: 'btn', 'aria-label': '찾기' }, icon('search')),
+    h('button', { type: 'button', class: 'btn main', 'aria-label': '음성으로 입력', onclick: () => listen(input, find) }, icon('mic')));
+  return { view: [head(target.title, target.back), h('div', { class: 'body' }, form, list, h('p', { class: 'sub', style: 'padding:12px 0 24px' }, target.note))], after: () => { start(); if (getKey()) input.focus(); } };
+};
+function listen(input, done) {
+  const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+  const fallback = () => { input.focus(); toast('여기서는 음성 버튼을 쓸 수 없어요. 키보드의 마이크를 눌러 말씀해 주세요.'); };
+  if (!Recognition) return fallback();
+  const r = new Recognition();
+  r.lang = 'ko-KR';
+  r.onresult = (e) => { input.value = e.results[0][0].transcript; done(); };
+  r.onerror = (e) => (e.error === 'no-speech' ? toast('말소리를 듣지 못했어요. 다시 눌러 주세요.') : e.error === 'aborted' ? null : fallback());
+  try {
+    r.start();
+    toast('듣고 있어요. 주소나 상호를 말씀해 주세요.');
+  } catch { fallback(); }
+}
+
+// ---- 3 경로 비교 ----
+let option = 'free';
+let returning = false;
+function startSearch() {
+  draft = null;
+  setStart(null);
+  go('compare');
+}
+const waiting = (text) => h('div', { class: 'wait' }, h('div', { class: 'spin' }), h('p', { class: 'b' }, text));
+
+async function work(job) {
+  const mine = run;
+  try {
+    const result = await job();
+    if (mine !== run) return;
+    draft = result;
+    option = result.pick;
+    go('compare');
+  } catch (error) {
+    if (mine !== run) return;
+    app.replaceChildren(head('경로 비교', 'home'), h('div', { class: 'body' }, h('div', { class: 'wait' }, h('p', { class: 'b' }, error.message)),
+      h('div', { class: 'foot' }, error instanceof NeedStart && btn('출발지 직접 찾기', 'main', findStartPlace), btn('다시 시도', '', () => { draft = null; go('compare'); }))));
+  }
+}
+function findStartPlace() {
+  target = { title: '출발할 곳 찾기', back: 'compare', note: '이번 경로의 출발지로만 써요.', set: (place) => { setStart(place); draft = null; } };
+  go('search');
+}
+
+views.compare = () => {
+  if (!draft) return { view: [head('경로 비교', 'home'), waiting('가장 좋은 순서를 찾고 있어요')], after: () => work(() => findRoute(workDay(), returning && Boolean(state.garage))) };
+  const box = mapBox(170);
+  const rows = schedule(draft, option);
+  const route = draft.routes[option];
+  const card = (id) => {
+    const r = draft.routes[id];
+    const recommended = draft.show.length > 1 && draft.pick === id;
+    return h('button', { type: 'button', class: 'route', 'aria-pressed': String(option === id), onclick: () => { option = id; keepScroll(); } },
+      h('span', { class: 'between b' }, id === 'free' ? '무료도로' : draft.show.length > 1 ? '유료도로 추가' : '빠른 길', recommended && h('span', null, '추천')),
+      h('strong', null, duration(r.time)), h('span', null, km(r.distance)),
+      h('b', null, id === 'toll' && draft.show.length > 1 ? `${draft.saved}분 빠름, ${won(r.fare)}` : draft.practice ? '통행료 계산 안 함' : `통행료 ${won(r.fare)}`));
+  };
+  const old = state.plan ? remaining() : [];
+  const change = old.length ? Math.round((rows.at(-1).arrival - old.at(-1).arrival) / 60000) : 0;
+  const late = rows.filter((r) => r.late);
+  const manual = draft.sequence.some((s, i) => s !== draft.base.best[i]);
+  const view = [
+    head('경로 비교', 'home'), box,
+    h('div', { class: 'body', style: 'padding-top:14px' },
+      h('div', { class: 'routes' }, draft.show.map(card)),
+      old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
+      late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
+      draft.practice && h('p', { class: 'note' }, '연습용 어림값이에요. 직선거리로 계산해서 실제와 달라요.'),
+      !draft.practice && draft.base.roughOrder && h('p', { class: 'note' }, '도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요.'),
+      !draft.practice && !draft.routes.toll && h('p', { class: 'note' }, '유료도로 정보를 받지 못해 무료도로만 보여드려요.'),
+      h('div', { class: 'note between' }, `통행료 팁: ${tollTip(state.toll, new Date())}`, link('보기', () => go('tips'))),
+      h('div', { class: 'between', style: 'min-height:56px' }, `출발: ${draft.base.start.name}`, link('변경', findStartPlace)),
+      h('div', { class: 'between', style: 'min-height:56px;border-top:1px solid var(--line)' }, '끝나면 차고지로 복귀',
+        h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Boolean(draft.base.end)), onclick: toggleReturn }, draft.base.end ? '켜짐' : '꺼짐')),
+      stopRows(rows),
+      h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding:8px 0 4px' }, `${manual ? '직접 바꾼 순서예요. ' : ''}도착 시간은 운전 시간만 계산했어요.`),
+      h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn('이 경로로 확정', 'main', confirm)))),
+  ];
+  return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me' }, ...pinsOf(rows)], route.line) };
+};
+const stopRows = (rows, offset = 0) => rows.map((r, i) => h('div', { class: 'item', style: 'min-height:42px;padding:5px 0' },
+  h('span', { class: 'no' }, String(i + 1 + offset)), kind(r.stop.kind), h('span', { class: 'grow' }, r.stop.place.name),
+  h('span', { class: 'sub', style: 'flex:none' }, `주문 ${r.stop.order.no}`), h('span', { class: `time${r.late ? ' warn' : ''}` }, clock(r.arrival))));
+function toggleReturn() {
+  if (!draft.base.end && !state.garage) {
+    target = { title: '차고지 찾기', back: 'compare', note: '차고지로 저장하고 복귀 경로에 넣어요.', set: (place) => { state.garage = place; persist(); returning = true; draft = null; } };
+    return go('search');
+  }
+  returning = !draft.base.end;
+  draft = null;
+  render();
+}
+function confirm() {
+  confirmPlan(draft, option);
+  draft = null;
+  persist();
+  go('drive');
+}
+
+// ---- 순서 바꾸기 ----
+let moved = null;
+views.reorder = () => {
+  if (!draft || !moved) return views.home();
+  const at = (i) => draft.base.stops[i];
+  const swapped = (i) => { const next = moved.slice(); [next[i], next[i + 1]] = [next[i + 1], next[i]]; return next; };
+  const can = (i) => i >= 0 && i < moved.length - 1 && pickupsFirst(swapped(i).map(at));
+  const move = (i, name, dir) => h('button', { type: 'button', 'aria-label': `${name} ${dir === 'up' ? '위로' : '아래로'}`, disabled: !can(i), onclick: () => { moved = swapped(i); keepScroll(); } }, icon(dir));
+  return { view: [head('순서 바꾸기', 'compare'), h('div', { class: 'body' },
+    h('p', { class: 'sub', style: 'padding-bottom:12px' }, '픽업보다 배송이 앞서는 순서로는 옮길 수 없어요.'),
+    moved.map((id, i) => h('div', { class: 'item', style: 'min-height:66px' }, h('span', { class: 'no' }, String(i + 1)),
+      h('div', { class: 'grow' }, h('div', { class: 'b' }, at(id).place.name), h('div', { class: `b ${at(id).kind}`, style: 'font-size:15px' }, `${KIND[at(id).kind]}, 주문 ${at(id).order.no}`)),
+      h('div', { class: 'moves' }, move(i - 1, at(id).place.name, 'up'), move(i, at(id).place.name, 'down')))),
+    h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('추천 순서로', '', () => { moved = draft.base.best.slice(); render(); }),
+      btn('다시 계산', 'main', () => {
+        const { base } = draft;
+        const sequence = moved;
+        run++;
+        app.replaceChildren(head('경로 비교', 'home'), waiting('바꾼 순서로 계산하고 있어요'));
+        work(() => compareRoutes(base, sequence));
+      }))))] };
+};
+
+// ---- 4 운행 중 ----
+views.drive = () => {
+  const { plan } = state;
+  if (!plan) return views.home();
+  const rows = remaining();
+  if (!rows.length) return finished(plan);
+  const [now, next] = rows;
+  const { stop } = now;
+  const done = stopsOf(plan.day).filter((s) => s.doneAt && !plan.stops.includes(s.id)).length;
+  const total = done + rows.length;
+  const all = stopsOf(plan.day);
+  const loaded = [...new Set(all.filter((s) => s.kind === 'D' && !s.doneAt && all.some((p) => p.orderId === s.orderId && p.kind === 'P' && p.doneAt)).map((s) => s.order.no))];
+  const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
+  const box = mapBox(220);
+  const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
+  const view = [
+    h('header', { class: 'head', style: 'padding-left:8px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '오늘 화면으로', onclick: () => go('home') }, icon('back')),
+      h('h1', null, '운행 중 ', h('span', { style: 'font-weight:500' }, `${done} / ${total} 완료`)), clockBox()),
+    box,
+    h('div', { class: 'body', style: 'padding-top:14px' },
+      h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}, 주문 ${stop.order.no}`), h('span', null, `${clock(now.arrival)} 도착 예정`)),
+      h('div', { class: 'place' }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr),
+      now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
+      stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
+      (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 찾기', startSearch)),
+      next && h('div', { class: 'item' }, h('span', { class: 'grow' }, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), ` ${next.stop.place.name}`), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
+      h('div', { class: 'item' }, h('span', { class: 'grow' }, '지금 실은 짐'), h('b', null, loaded.length ? loaded.map((n) => `주문 ${n}`).join(', ') : '없음')),
+      plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
+      h('div', { class: 'foot' },
+        h('a', { class: 'btn go big', href: tmapLink(stop.place) }, 'TMAP으로 안내'),
+        h('div', { class: 'small-big' }, file, btn([icon('camera'), stop.photos.length ? `사진 ${stop.photos.length}장` : '사진 (선택)'], 'big', () => file.click(), { style: 'font-size:16px;padding:8px 4px;gap:6px' }),
+          btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
+        h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', newOrder), btn('전체 순서', '', () => go('list'))))),
+  ];
+  return { view, after: () => drawMap(box, [...all.filter((s) => s.doneAt).map((s) => ({ ...s.place, kind: s.kind, off: true })), ...pinsOf(rows, done)], plan.line) };
+};
+const stopIn = (id) => state.orders.flatMap((o) => o.stops).find((s) => s.id === id);
+function complete() {
+  const { plan } = state;
+  const [current, next] = remaining();
+  const index = plan.stops.indexOf(current.stop.id);
+  const legs = plan.legs.slice(index + 1);
+  plan.undo = { id: current.stop.id, stops: plan.stops, legs: plan.legs, anchor: plan.anchor };
+  plan.stops = plan.stops.slice(index + 1);
+  plan.legs = legs;
+  plan.anchor = Date.now();
+  stopIn(current.stop.id).doneAt = Date.now();
+  persist();
+  render();
+  if (next && state.autoOpen && !plan.practice) location.href = tmapLink(next.stop.place);
+}
+function undo() {
+  const { plan } = state;
+  const { id, ...before } = plan.undo;
+  const stop = stopIn(id);
+  if (stop) stop.doneAt = null;
+  Object.assign(plan, before, { undo: null });
+  persist();
+  render();
+}
+function finished(plan) {
+  const rest = pendingOf(plan.day).length;
+  return { view: [head('운행 완료', 'home'), h('div', { class: 'body' },
+    h('div', { class: 'wait' }, h('h1', null, rest ? '이 경로를 모두 마쳤어요' : '오늘 운행을 모두 마쳤어요'), h('p', { class: 'sub' }, rest ? `경로에 없는 곳이 ${rest}곳 남아 있어요.` : '수고하셨어요. 기록은 달력에서 볼 수 있어요.')),
+    plan.undo && h('div', { style: 'text-align:center' }, link('방금 완료 취소', undo)),
+    h('div', { class: 'foot' }, plan.end && h('a', { class: 'btn go', href: tmapLink(plan.end) }, '차고지로 TMAP 안내'),
+      btn('운행 마치기', 'main', () => { state.plan = null; persist(); go('home'); })))] };
+}
+views.list = () => {
+  if (!state.plan) return views.home();
+  const rows = remaining();
+  return { view: [head('전체 순서', 'drive'), h('div', { class: 'body' }, stopRows(rows),
+    h('div', { class: 'foot' }, btn('지금 위치에서 다시 찾기', '', startSearch)))] };
+};
+async function addPhoto(id, file) {
+  if (!file) return;
+  try {
+    const image = await createImageBitmap(file);
+    const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
+    const canvas = h('canvas', { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const photo = newId();
+    await putPhoto(photo, canvas.toDataURL('image/jpeg', 0.8));
+    stopIn(id).photos.push(photo);
+    persist();
+    toast('사진을 저장했어요.');
+    render();
+  } catch {
+    toast('사진을 저장하지 못했어요.');
+  }
+}
+
+// ---- 5 달력 ----
+let month = null;
+let chosen = null;
+views.calendar = () => {
+  const today = new Date();
+  month ??= new Date(today.getFullYear(), today.getMonth(), 1);
+  chosen ??= dayKey();
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const shift = (by) => { month = new Date(month.getFullYear(), month.getMonth() + by, 1); chosen = dayKey(month); render(); };
+  const orders = ordersOn(chosen);
+  const date = new Date(`${chosen}T00:00`);
+  const complete = orders.filter((o) => o.stops.every((s) => s.doneAt)).length;
+  const photoBox = (ids) => h('div', { class: 'photos' }, ids.map((id) => {
+    const img = h('img', { alt: '완료 사진' });
+    getPhoto(id).then((data) => { if (data) img.src = data; }).catch(() => {});
+    return h('button', { type: 'button', 'aria-label': '사진 크게 보기', onclick: () => openSheet(h('img', { src: img.src, alt: '완료 사진' }), btn('닫기', '', closeSheet)) }, img);
+  }));
+  return { view: [
+    head('달력', 'home'),
+    h('div', { class: 'between', style: 'padding:0 12px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '이전 달', onclick: () => shift(-1) }, icon('left')),
+      h('h2', null, `${month.getFullYear()}년 ${month.getMonth() + 1}월`), h('button', { type: 'button', class: 'icon', 'aria-label': '다음 달', onclick: () => shift(1) }, icon('right'))),
+    h('div', { class: 'month' }, [...WEEK].map((d) => h('span', null, d)), Array.from({ length: month.getDay() }, () => h('i')),
+      Array.from({ length: days }, (_, i) => {
+        const key = dayKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
+        const count = ordersOn(key).length;
+        return h('button', { type: 'button', class: `${key === dayKey() ? 'today' : ''}${key === chosen ? ' on' : ''}`, 'aria-label': `${month.getMonth() + 1}월 ${i + 1}일${count ? `, 주문 ${count}건` : ''}`, onclick: () => { chosen = key; keepScroll(); } }, String(i + 1), h('small', null, count ? `${count}건` : ''));
+      })),
+    h('div', { class: 'body', style: 'padding:20px 20px 32px' },
+      h('div', { class: 'between', style: 'padding-bottom:10px' }, h('h2', null, `${date.getDate()}일 ${WEEK[date.getDay()]}요일`), h('span', { class: 'sub' }, orders.length ? `${orders.length}건 중 ${complete}건 완료` : '주문 없음')),
+      orders.map((o) => h('div', { class: 'item', style: 'display:grid;gap:6px;padding:12px 0' }, h('b', null, `주문 ${o.no}`),
+        o.stops.map((s) => h('div', null, h('div', { class: 'row' }, kind(s.kind), h('span', { class: 'grow' }, s.place.name), h('span', { class: 'sub' }, s.doneAt ? clock(new Date(s.doneAt)) : '남음')), s.photos.length > 0 && photoBox(s.photos)))))),
+  ] };
+};
+
+// ---- 내 차, 통행료, 키, 설정 ----
+const picks = (labels, current, set) => h('div', { class: 'picks', role: 'group' }, labels.map(([label, value]) => h('button', { type: 'button', class: 'pick', 'aria-pressed': String(value === current), onclick: () => { set(value); persist(); keepScroll(); } }, label)));
+const section = (title, sub, ...content) => h('section', { class: 'section' }, h('h2', null, title), sub && h('p', { class: 'sub' }, sub), content);
+const meters = (cm) => `${(cm / 100).toFixed(2).replace(/0$/, '')}m`;
+
+views.car = () => {
+  const v = state.vehicle;
+  const model = MODELS.find((m) => m.id === v.model) ?? MODELS[0];
+  const spec = vehicleSpec();
+  const choose = (drive, cab) => { v.model = (MODELS.find((m) => m.drive === drive && m.cab === cab) ?? MODELS.find((m) => m.drive === drive)).id; };
+  return { view: [head('내 차 등록', state.setup ? 'settings' : null), h('div', { class: 'body' },
+    section('모델', null, h('div', { class: 'between field' }, h('b', null, v.custom ? '직접 입력한 차' : '기아 봉고3 카고'), link(v.custom ? '봉고3로' : '다른 차', () => { if (v.custom) { v.custom = null; persist(); render(); } else askCar(); }))),
+    !v.custom && section('적재량과 구동', null, picks([...new Set(MODELS.map((m) => m.drive))].map((d) => [d, d]), model.drive, (d) => choose(d, model.cab))),
+    !v.custom && section('캡 모양', null, picks(MODELS.filter((m) => m.drive === model.drive).map((m) => [m.cab, m.cab]), model.cab, (c) => choose(model.drive, c))),
+    section('차 크기', v.custom ? null : '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
+    h('div', { class: 'between', style: 'min-height:64px' }, v.loadHeight ? `짐 포함 높이 ${meters(v.loadHeight)}` : '짐이 차보다 높나요?', h('button', { type: 'button', class: 'chip', onclick: askHeight }, '높이 입력')),
+    h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'toll'))))] };
+};
+const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];
+function askHeight() {
+  openSheet(h('h2', null, '짐을 포함한 높이'), cmField('load-height', '바닥에서 맨 위까지 (cm)', state.vehicle.loadHeight),
+    btn('확인', 'main', () => {
+      const cm = Number(document.getElementById('load-height').value);
+      if (cm && (cm < 100 || cm > 450)) return toast('100에서 450 사이의 cm로 넣어 주세요.');
+      state.vehicle.loadHeight = cm || null;
+      persist();
+      closeSheet();
+      keepScroll();
+    }));
+}
+function askCar() {
+  const fields = [['height', '높이 (cm)', 100, 450], ['length', '길이 (cm)', 200, 2000], ['width', '폭 (cm)', 100, 300], ['weight', '차 무게 (kg)', 500, 40000], ['load', '최대 적재량 (kg)', 100, 40000]];
+  openSheet(h('h2', null, '다른 차 직접 입력'), h('p', { class: 'sub' }, '차량등록증에 적힌 값을 넣어 주세요.'), fields.map(([id, label]) => cmField(`car-${id}`, label)),
+    btn('확인', 'main', () => {
+      const custom = {};
+      for (const [id, label, min, max] of fields) {
+        custom[id] = Number(document.getElementById(`car-${id}`).value);
+        if (!(custom[id] >= min && custom[id] <= max)) return toast(`${label}: ${min}에서 ${max} 사이로 넣어 주세요.`);
+      }
+      state.vehicle.custom = custom;
+      persist();
+      closeSheet();
+      render();
+    }), btn('취소', '', closeSheet));
+}
+
+views.toll = () => {
+  const t = state.toll;
+  return { view: [head('통행료 설정', state.setup ? 'settings' : 'car'), h('div', { class: 'body' },
+    section('번호판', null, picks([['영업용', true], ['자가용', false]], t.business, (v) => { t.business = v; if (!v) t.night = false; })),
+    section('하이패스', null, picks([['있음', true], ['없음', false]], t.pass, (v) => { t.pass = v; })),
+    t.business && section('심야할인 등록', '영업소에서 신청한 차만 할인돼요.', picks([['등록함', true], ['안 함', false]], t.night, (v) => { t.night = v; })),
+    section('유료도로는 이만큼 빨라야 추천', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], t.limit, (v) => { t.limit = v; }),
+      h('p', { class: 'panel', style: 'margin-top:10px' }, `유료도로가 ${t.limit}분 이상 빠르면 유료도로를, 아니면 무료도로를 추천해요.`)),
+    h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
+};
+
+views.key = () => {
+  const input = h('input', { class: 'field', id: 'app-key', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: getKey() });
+  const finish = () => { const first = !state.setup; state.setup = true; persist(); draft = null; go(first ? 'home' : 'settings'); };
+  return { view: [head('TMAP 키', state.setup ? 'settings' : 'toll'), h('div', { class: 'body' },
+    section('TMAP 이용 키', '실제 주소를 찾고 도로로 계산하려면 필요해요. 이 휴대폰에만 저장하고 TMAP에만 보내요.', h('label', { class: 'name', for: 'app-key' }, 'appKey'), input),
+    h('p', { class: 'note' }, '키는 ', h('a', { href: 'https://openapi.sk.com/', target: '_blank', rel: 'noopener' }, 'SK open API'), '에서 무료로 받을 수 있어요.'),
+    h('div', { class: 'foot' }, btn('키 저장', 'main', async () => {
+      const value = input.value.trim();
+      if (!value) return toast('키를 넣어 주세요.');
+      toast('키를 확인하고 있어요…');
+      try {
+        await searchPlaces(value, '서울역');
+      } catch (error) {
+        if (error.status !== 0) return toast(error.message);
+        if (!await ask('키를 확인하지 못했어요', error.message, '그래도 저장', '돌아가기')) return;
+      }
+      setKey(value);
+      toast('키를 저장했어요.');
+      finish();
+    }), !getKey() ? btn('키 없이 연습하기', '', finish) : btn('키 지우기', '', () => { setKey(''); toast('키를 지웠어요.'); finish(); })))] };
+};
+
+views.settings = () => {
+  const spec = state.vehicle.custom ? '직접 입력한 차' : (({ drive, cab }) => `봉고3 ${drive} ${cab}`)(MODELS.find((m) => m.id === state.vehicle.model) ?? MODELS[0]);
+  const line = (title, value, onclick) => h('button', { type: 'button', class: 'item', style: 'min-height:66px', onclick }, h('span', { class: 'grow' }, h('b', null, title), h('small', null, value)), icon('right'));
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => restore(e.target.files[0]) });
+  return { view: [head('설정', 'home'), h('div', { class: 'body', style: 'padding-bottom:32px' },
+    line('내 차', spec, () => go('car')),
+    line('통행료', `${state.toll.business ? '영업용' : '자가용'}, 하이패스 ${state.toll.pass ? '있음' : '없음'}, 추천 기준 ${state.toll.limit}분`, () => go('toll')),
+    line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
+    line('차고지', state.garage?.name ?? '정하지 않음', () => { target = { title: '차고지 찾기', back: 'settings', note: '끝나고 돌아갈 곳으로 저장해요.', set: (place) => { state.garage = place; persist(); } }; go('search'); }),
+    line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
+    section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
+    section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
+};
+async function backup() {
+  try {
+    const name = `네비-백업-${dayKey()}.json`;
+    const blob = new Blob([await makeBackup()], { type: 'application/json' });
+    const a = h('a', { href: URL.createObjectURL(blob), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast('백업 파일을 만들었어요. 다운로드를 확인해 주세요.');
+  } catch { toast('백업 파일을 만들지 못했어요.'); }
+}
+async function restore(file) {
+  if (!file || !await ask('백업을 불러올까요?', '지금 이 휴대폰의 주문과 설정이 백업 내용으로 바뀌어요.', '불러오기')) return;
+  try {
+    await restoreBackup(await file.text());
+    draft = null;
+    toast('백업을 불러왔어요.');
+    go('home');
+  } catch (error) {
+    toast(error instanceof SyntaxError ? '네비 백업 파일이 아니에요.' : error.message);
+  }
+}
+
+views.tips = () => {
+  const row = (a, b) => h('div', { class: 'item' }, h('span', { class: 'grow' }, a), h('b', null, b));
+  const back = draft ? 'compare' : 'settings';
+  return { view: [head('통행료 팁', back), h('div', { class: 'body', style: 'padding-bottom:32px' },
+    section('출퇴근 할인', null, h('p', { class: 'sub', style: 'padding-bottom:8px' }, '하이패스로 도로공사 구간 20km 미만을 갈 때. 신청하지 않아도 돼요.'), row('05~07시, 20~22시', '50% 할인'), row('07~09시, 18~20시', '20% 할인')),
+    section('심야 할인', null, h('p', { class: 'sub', style: 'padding-bottom:8px' }, '영업용 화물차만. 영업소에서 신청해야 해요.'), row('21~06시', '30% 또는 50% 할인'),
+      h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding-top:8px' }, '밤에 달린 시간의 비율에 따라 달라져요. 2026년 12월 31일까지로 확인했고, 그 뒤에는 연장됐는지 확인이 필요해요.')),
+    h('div', { class: 'panel dark', style: 'margin-top:24px' }, h('b', { style: 'font-size:18px' }, '둘 중 하나만 받을 수 있어요'), h('p', null, '봉고3가 심야할인을 신청하면 출퇴근 할인은 받을 수 없어요. 주로 일하는 시간에 맞춰 고르세요.')),
+    h('p', { class: 'sub', style: 'padding-top:14px' }, '앱의 통행료는 예상 금액이에요. 문의: 한국도로공사 ', h('a', { href: 'tel:15882504' }, '1588-2504')))] };
+};
+
+// ---- 시작 ----
+let shown = '';
+let shownDay = dayKey();
+setInterval(() => {
+  const now = new Date();
+  if (clock(now) === shown) return;
+  shown = clock(now);
+  document.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = shown));
+  if (dayKey(now) !== shownDay) {
+    shownDay = dayKey(now);
+    picked = null;
+    if ((location.hash.slice(1) || 'home') === 'home') render();
+  }
+}, 1000);
+addEventListener('hashchange', render);
+if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+render();

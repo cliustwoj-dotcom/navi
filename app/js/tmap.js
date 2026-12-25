@@ -1,0 +1,119 @@
+// TMAP 연결. 이용 키는 이 휴대폰에서 TMAP 서버로만 보낸다.
+const BASE = 'https://apis.openapi.sk.com/tmap';
+
+export class TmapError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function call(key, path, { query = {}, body } = {}) {
+  const url = `${BASE}/${path}?${new URLSearchParams({ version: '1', ...query })}`;
+  const headers = { appKey: key, Accept: 'application/json' };
+  if (body) headers['Content-Type'] = 'application/json';
+  let response;
+  try {
+    response = await fetch(url, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  } catch {
+    throw new TmapError('TMAP에 연결하지 못했어요. 인터넷을 확인해 주세요.', 0);
+  }
+  if (response.status === 204) return null;
+  if (response.ok) return response.json();
+  if (response.status === 401 || response.status === 403) throw new TmapError('TMAP 키가 맞지 않거나 이용 신청이 안 된 상태예요. 설정에서 확인해 주세요.', response.status);
+  if (response.status === 429) throw new TmapError('오늘 쓸 수 있는 TMAP 무료 횟수를 다 썼어요.', 429);
+  throw new TmapError(`TMAP에서 오류가 났어요 (${response.status}).`, response.status);
+}
+
+const number = (v) => (Number(v) > 0 ? Number(v) : null);
+
+function poiAddress(p) {
+  const road = p.newAddressList?.newAddress?.[0]?.fullAddressRoad;
+  if (road) return road;
+  const lot = [p.firstNo, p.secondNo].filter((v) => v && v !== '0').join('-');
+  return [p.upperAddrName, p.middleAddrName, p.lowerAddrName, p.detailAddrName, lot].filter(Boolean).join(' ');
+}
+
+async function searchPois(key, text) {
+  const data = await call(key, 'pois', { query: { searchKeyword: text, count: '10', reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO' } });
+  return (data?.searchPoiInfo?.pois?.poi ?? []).map((p) => ({
+    name: p.name,
+    addr: poiAddress(p),
+    lat: number(p.frontLat) ?? number(p.noorLat),
+    lon: number(p.frontLon) ?? number(p.noorLon),
+  }));
+}
+
+async function searchAddress(key, text) {
+  const data = await call(key, 'geo/fullAddrGeo', { query: { fullAddr: text, coordType: 'WGS84GEO' } });
+  return (data?.coordinateInfo?.coordinate ?? []).slice(0, 3).map((c) => ({
+    name: text,
+    addr: [c.city_do, c.gu_gun, c.newRoadName || c.legalDong, c.newBuildingIndex || c.bunji].filter(Boolean).join(' '),
+    lat: number(c.newLat) ?? number(c.lat),
+    lon: number(c.newLon) ?? number(c.lon),
+  }));
+}
+
+// 상호와 주소를 함께 찾는다. 숫자가 들어 있으면 주소 검색 결과를 앞에 둔다.
+export async function searchPlaces(key, text) {
+  const jobs = [searchPois(key, text)];
+  if (/\d/.test(text)) jobs.unshift(searchAddress(key, text));
+  const results = await Promise.allSettled(jobs);
+  const found = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).filter((p) => p.lat && p.lon);
+  // 주소를 못 찾으면 400을 주기도 하므로, 결과가 하나도 없을 때만 장소 검색의 오류를 알린다.
+  const poi = results.at(-1);
+  if (!found.length && poi.status === 'rejected') throw poi.reason;
+  return found;
+}
+
+export async function timeMatrix(key, points) {
+  const list = points.map((p) => ({ lon: String(p.lon), lat: String(p.lat) }));
+  const data = await call(key, 'matrix', { body: { origins: list, destinations: list, transportMode: 'car', metric: 'Recommendation' } });
+  if (!data?.matrixRoutes?.length) throw new TmapError('이동 시간표가 비어 있어요.', 200);
+  // 못 구한 칸은 null로 남긴다.
+  const table = points.map((_, i) => points.map((__, j) => (i === j ? 0 : null)));
+  for (const r of data?.matrixRoutes ?? []) if (r.originIndex !== r.destinationIndex) table[r.originIndex][r.destinationIndex] = Number.isFinite(r.duration) ? r.duration : null;
+  return table;
+}
+
+const two = (v) => String(v).padStart(2, '0');
+const stamp = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}${two(d.getHours())}${two(d.getMinutes())}`;
+
+// option: '1' 무료도로 우선, '2' 최소 시간
+export async function routeThrough(key, points, option, vehicle, now) {
+  const [start, end] = [points[0], points.at(-1)];
+  const base = {
+    reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', searchOption: option, carType: '1', startTime: stamp(now),
+    startName: encodeURIComponent('출발'), startX: String(start.lon), startY: String(start.lat),
+    endName: encodeURIComponent(end.name), endX: String(end.lon), endY: String(end.lat),
+    viaPoints: points.slice(1, -1).map((p, i) => ({ viaPointId: String(i + 1), viaPointName: encodeURIComponent(p.name), viaX: String(p.lon), viaY: String(p.lat) })),
+  };
+  const truck = {
+    truckType: '1', truckWidth: String(Math.ceil(vehicle.width)), truckHeight: String(Math.ceil(vehicle.height)), truckLength: String(Math.ceil(vehicle.length)),
+    truckWeight: String(vehicle.load), truckTotalWeight: String(vehicle.weight + vehicle.load),
+  };
+  let data;
+  try {
+    data = await call(key, 'routes/routeSequential30', { body: { ...base, ...truck } });
+  } catch (error) {
+    if (error.status !== 400) throw error;
+    data = await call(key, 'routes/routeSequential30', { body: base });
+  }
+  const p = data?.properties;
+  if (!Number.isFinite(Number(p?.totalTime)) || !p?.totalTime) throw new TmapError('경로 결과가 비어 있어요.', 200);
+  return {
+    time: Number(p.totalTime),
+    distance: Number(p.totalDistance),
+    fare: Number(p.totalFare) || 0,
+    line: (data.features ?? []).filter((f) => f.geometry?.type === 'LineString').flatMap((f) => f.geometry.coordinates.map(([lon, lat]) => [lat, lon])),
+  };
+}
+
+// TMAP 앱에서 목적지를 여는 주소
+export function tmapLink(place, userAgent = navigator.userAgent) {
+  const query = [['goalname', place.name], ['goalx', place.lon], ['goaly', place.lat], ['rGoName', place.name], ['rGoX', place.lon], ['rGoY', place.lat]]
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  return /Android/i.test(userAgent)
+    ? `intent://route?${query}#Intent;scheme=tmap;package=com.skt.tmap.ku;end`
+    : `tmap://route?${query}`;
+}

@@ -1,0 +1,118 @@
+// 기록은 모두 이 기기에만 저장한다. 글자는 localStorage, 사진은 IndexedDB.
+const KEY = 'navi.v1';
+const SECRET = 'navi.tmapKey';
+
+export const MODELS = [
+  // 단위: cm, kg. 기아 공식 제원(2026-12 확인). 1.2톤 공차중량은 공개되지 않아 어림값을 쓴다.
+  { id: 'b1-2-s', drive: '1톤 2WD', cab: '표준캡', height: 199.5, length: 512.5, width: 174, weight: 1690, load: 1000 },
+  { id: 'b1-2-k', drive: '1톤 2WD', cab: '킹캡', height: 199.5, length: 511.5, width: 174, weight: 1705, load: 1000 },
+  { id: 'b1-2-d', drive: '1톤 2WD', cab: '더블캡', height: 199.5, length: 512.5, width: 174, weight: 1810, load: 1000 },
+  { id: 'b1-4-s', drive: '1톤 4WD', cab: '표준캡', height: 210.5, length: 482.5, width: 174, weight: 1790, load: 1000 },
+  { id: 'b1-4-k', drive: '1톤 4WD', cab: '킹캡', height: 210.5, length: 479, width: 174, weight: 1805, load: 1000 },
+  { id: 'b1-4-d', drive: '1톤 4WD', cab: '더블캡', height: 210.5, length: 481, width: 174, weight: 1910, load: 1000 },
+  { id: 'b12-s', drive: '1.2톤', cab: '표준캡', height: 208.5, length: 545.5, width: 175, weight: 1900, load: 1200 },
+  { id: 'b12-k', drive: '1.2톤', cab: '킹캡', height: 208.5, length: 543, width: 175, weight: 1900, load: 1200 },
+];
+
+const DEFAULTS = {
+  setup: false,
+  vehicle: { model: 'b1-2-s', custom: null, loadHeight: null },
+  toll: { business: true, pass: true, night: false, limit: 10 },
+  garage: null,
+  autoOpen: true,
+  orders: [],
+  plan: null,
+};
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const merge = (saved) => ({
+  ...clone(DEFAULTS), ...saved,
+  vehicle: { ...DEFAULTS.vehicle, ...saved?.vehicle },
+  toll: { ...DEFAULTS.toll, ...saved?.toll },
+});
+
+function load() {
+  try {
+    return merge(JSON.parse(localStorage.getItem(KEY)));
+  } catch {
+    return clone(DEFAULTS);
+  }
+}
+
+export const state = load();
+
+export function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let secret = '';
+try { secret = localStorage.getItem(SECRET) ?? ''; } catch { /* 저장이 막힌 브라우저 */ }
+export const getKey = () => secret;
+export function setKey(value) {
+  secret = value.trim();
+  try {
+    if (secret) localStorage.setItem(SECRET, secret);
+    else localStorage.removeItem(SECRET);
+  } catch { /* 이번에 열려 있는 동안만 쓴다 */ }
+}
+
+export function vehicleSpec() {
+  const { model, custom, loadHeight } = state.vehicle;
+  const spec = custom ?? MODELS.find((m) => m.id === model) ?? MODELS[0];
+  return { ...spec, height: Math.max(spec.height, loadHeight ?? 0) };
+}
+
+export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const ordersOn = (day) => state.orders.filter((o) => o.date === day);
+
+// ---- 사진 ----
+let database;
+const db = () => (database ??= new Promise((resolve, reject) => {
+  const request = indexedDB.open('navi', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('photos');
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+}));
+
+async function photoStore(mode, run) {
+  const store = (await db()).transaction('photos', mode).objectStore('photos');
+  return new Promise((resolve, reject) => {
+    const request = run(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export const putPhoto = (id, dataUrl) => photoStore('readwrite', (s) => s.put(dataUrl, id));
+export const getPhoto = (id) => photoStore('readonly', (s) => s.get(id));
+export const deletePhoto = (id) => photoStore('readwrite', (s) => s.delete(id));
+
+// ---- 백업 ---- (TMAP 키는 넣지 않는다)
+export async function makeBackup() {
+  const photos = {};
+  for (const id of state.orders.flatMap((o) => o.stops.flatMap((s) => s.photos))) {
+    const data = await getPhoto(id).catch(() => null);
+    if (data) photos[id] = data;
+  }
+  return JSON.stringify({ app: 'navi', version: 1, savedAt: new Date().toISOString(), state, photos });
+}
+
+const isPlace = (p) => p && typeof p.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon);
+
+export async function restoreBackup(text) {
+  const data = JSON.parse(text);
+  const orders = data?.state?.orders;
+  if (data?.app !== 'navi' || !Array.isArray(orders)) throw new Error('네비 백업 파일이 아니에요.');
+  if (!orders.every((o) => o.id && o.date && Array.isArray(o.stops) && o.stops.every((s) => isPlace(s.place) && Array.isArray(s.photos)))) throw new Error('백업 파일이 손상됐어요.');
+  for (const [id, photo] of Object.entries(data.photos ?? {})) {
+    if (typeof photo === 'string' && photo.startsWith('data:image/')) await putPhoto(id, photo);
+  }
+  Object.assign(state, merge(data.state), { plan: null });
+  if (!save()) throw new Error('이 브라우저에 저장할 수 없어요.');
+}
