@@ -9,11 +9,8 @@ permissions:
   id-token: write
 concurrency: pages
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,5 +21,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app
+  # 따로 두어야 올리기만 실패했을 때 이 단계만 다시 돌릴 수 있다.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
