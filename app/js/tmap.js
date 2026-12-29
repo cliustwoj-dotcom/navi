@@ -2,9 +2,10 @@
 const BASE = 'https://apis.openapi.sk.com/tmap';
 
 export class TmapError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code = '') {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -20,7 +21,11 @@ async function call(key, path, { query = {}, body } = {}) {
   }
   if (response.status === 204) return null;
   if (response.ok) return response.json();
-  if (response.status === 401 || response.status === 403) throw new TmapError('TMAP 키가 맞지 않거나 이용 신청이 안 된 상태예요. 설정에서 확인해 주세요.', response.status);
+  if (response.status === 401 || response.status === 403) {
+    // TMAP이 알려 준 오류 이름만 남긴다. 원인을 가리는 데 쓴다.
+    const code = await response.json().then((d) => d?.error?.code ?? d?.error?.id, () => '');
+    throw new TmapError('TMAP 키가 맞지 않거나 이용 신청이 안 된 상태예요. 설정에서 확인해 주세요.', response.status, String(code ?? '').slice(0, 60));
+  }
   if (response.status === 429) throw new TmapError('오늘 쓸 수 있는 TMAP 무료 횟수를 다 썼어요.', 429);
   throw new TmapError(`TMAP에서 오류가 났어요 (${response.status}).`, response.status);
 }

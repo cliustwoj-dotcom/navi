@@ -680,6 +680,18 @@ views.garage = () => {
 
 views.key = () => {
   const input = h('input', { class: 'field', id: 'app-key', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: getKey() });
+  const peek = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', onclick: () => {
+    const shown = input.type === 'password';
+    input.type = shown ? 'text' : 'password';
+    peek.textContent = shown ? '키 가리기' : '키 보기';
+    peek.setAttribute('aria-pressed', String(shown));
+  } }, '키 보기');
+  const trouble = h('div', { role: 'alert' });
+  const explain = (error) => trouble.replaceChildren(section('TMAP이 키를 거절했어요', `오류 ${[error.status, error.code].filter(Boolean).join(' ')}`,
+    h('ol', { class: 'steps' },
+      h('li', null, '키 보기를 눌러 앞뒤가 빠지지 않았는지 확인하세요.'),
+      h('li', null, 'SK open API의 대시보드, 앱에서 내 앱의 appKey를 복사했는지 확인하세요.'),
+      h('li', null, 'TMAP 상품의 API 사용 요금에서 무료 요금제를 사용 신청했는지 확인하세요.'))));
   const finish = () => {
     const first = !state.setup;
     state.setup = true;
@@ -690,15 +702,19 @@ views.key = () => {
     go(settingUp ? 'garage' : 'settings');
   };
   return { view: [head('TMAP 키', state.setup ? 'settings' : 'toll'), h('div', { class: 'body' },
-    section('TMAP 이용 키', '실제 주소를 찾고 도로로 계산하려면 필요해요. 이 휴대폰에만 저장하고 TMAP에만 보내요.', h('label', { class: 'name', for: 'app-key' }, 'appKey'), input),
+    section('TMAP 이용 키', '실제 주소를 찾고 도로로 계산하려면 필요해요. 이 휴대폰에만 저장하고 TMAP에만 보내요.', h('label', { class: 'name', for: 'app-key' }, 'appKey'), input, peek), trouble,
     h('p', { class: 'note' }, '키는 ', h('a', { href: 'https://openapi.sk.com/', target: '_blank', rel: 'noopener' }, 'SK open API'), '에서 무료로 받을 수 있어요.'),
     h('div', { class: 'foot' }, btn('키 저장', 'main', async () => {
-      const value = input.value.trim();
+      // 복사할 때 섞인 빈칸, 줄바꿈, 따옴표, 보이지 않는 글자를 뺀다.
+      const value = input.value.replace(/[^\x21-\x7e]|["']/g, '');
+      input.value = value;
+      trouble.replaceChildren();
       if (!value) return toast('키를 넣어 주세요.');
       toast('키를 확인하고 있어요…');
       try {
         await searchPlaces(value, '서울역');
       } catch (error) {
+        if (error.status === 401 || error.status === 403) { explain(error); toast('TMAP이 키를 거절했어요.'); return; }
         if (error.status !== 0) return toast(error.message);
         if (!await ask('키를 확인하지 못했어요', error.message, '그래도 저장', '돌아가기')) return;
       }
