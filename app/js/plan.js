@@ -56,8 +56,8 @@ export function chooseRoute(free, toll, limitMinutes) {
   return { pick: saved > 0 && (saved >= limitMinutes || toll.fare <= free.fare) ? 'toll' : 'free', saved };
 }
 
-// 첫 배송을 차고지에서 가장 가까운 곳(near)이나 가장 먼 곳(far)으로 못박은 조건을 만든다. 나머지 순서는 추천순과 똑같이 푼다.
-// after는 buildConstraints의 결과, away[i]는 차고지에서 i번 장소까지의 거리다.
+// 첫 배송을 가장 가까운 곳(near)이나 가장 먼 곳(far)으로 못박은 조건을 만든다. 나머지 순서는 추천순과 똑같이 푼다.
+// after는 buildConstraints의 결과, away[i]는 기준 장소에서 i번 장소까지의 거리다.
 export function startDelivery(list, after, away, mode) {
   // "맨 나중"처럼 다른 배송을 기다려야 하는 곳은 첫 배송이 될 수 없다.
   const firsts = [...list.keys()].filter((i) => list[i].kind === 'D' && after[i].every((j) => list[j].kind === 'P'));

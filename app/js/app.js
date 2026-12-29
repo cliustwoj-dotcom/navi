@@ -355,7 +355,7 @@ function findStartPlace() {
 
 const SORTS = {
   best: ['추천순', '도착 시간을 최대한 지키면서, 전체가 가장 빨리 끝나는 순서예요.'],
-  near: ['가까운순', '차고지에서 가장 가까운 배송부터 시작해, 나머지를 가장 빨리 도는 순서예요.'],
+  near: ['가까운순', '출발지에서 가장 가까운 배송부터 시작해, 나머지를 가장 빨리 도는 순서예요.'],
   far: ['먼 거리순', '차고지에서 가장 먼 배송부터 시작해, 나머지를 가장 빨리 도는 순서예요.'],
   manual: ['직접', '직접 바꾼 순서예요.'],
 };
@@ -393,8 +393,8 @@ views.compare = () => {
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard)),
-      h('p', { class: 'sub', style: 'padding:8px 0 14px' }, ['near', 'far'].includes(board.sort) && !draft.base.garage ? SORTS[board.sort][1].replace('차고지', '출발지') : SORTS[board.sort][1],
-        ['near', 'far'].includes(board.sort) && !draft.base.garage && ' 차고지를 등록하면 차고지 기준으로 바뀌어요.'),
+      h('p', { class: 'sub', style: 'padding:8px 0 14px' }, board.sort === 'far' && !draft.base.garage ? SORTS[board.sort][1].replace('차고지', '출발지') : SORTS[board.sort][1],
+        board.sort === 'far' && !draft.base.garage && ' 차고지를 등록하면 차고지 기준으로 바뀌어요.'),
       h('div', { class: 'routes' }, ['free', 'toll'].map(card)),
       old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),

@@ -45,7 +45,7 @@ export async function findOrders(day, end) {
   if (stops.length > MAX_STOPS) throw new Error(`한 번에 ${MAX_STOPS}곳까지 계산할 수 있어요. 지금은 ${stops.length}곳이에요.`);
   const start = await findStart();
   const { garage } = state;
-  // 도착지는 장소들 바로 뒤에 둔다. 차고지는 도착지가 아니어도 넣는다. 가까운순과 먼 거리순의 기준이다.
+  // 도착지는 장소들 바로 뒤에 둔다. 차고지는 도착지가 아니어도 넣는다. 먼 거리순의 기준이다.
   const last = [end, garage].filter((p, i, list) => p && list.indexOf(p) === i);
   const points = [start, ...stops.map((s) => s.place), ...last];
   const key = getKey();
@@ -69,12 +69,14 @@ export async function findOrders(day, end) {
   const now = Date.now();
   const n = stops.length;
   const constraints = buildConstraints(stops);
-  const away = distance[garage ? n + 1 + last.indexOf(garage) : 0].slice(1, n + 1);
+  // 첫 배송을 고르는 거리: 가까운순은 출발지에서, 먼 거리순은 차고지에서 잰다.
+  const farBase = garage ? n + 1 + last.indexOf(garage) : 0;
+  const away = (mode) => distance[mode === 'near' ? 0 : farBase].slice(1, n + 1);
   const cost = matrix.slice(0, n + 1).map((row) => row.slice(0, n + 1));
   const endCost = end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null;
   // 셋 다 전체 이동 시간이 가장 짧은 순서를 찾는다. near와 far는 첫 배송만 정해 놓고 푼다.
   const orderFor = (mode) => {
-    const rules = mode === 'best' ? constraints : startDelivery(stops, constraints, away, mode);
+    const rules = mode === 'best' ? constraints : startDelivery(stops, constraints, away(mode), mode);
     const solved = solveRoute({ stops: rules.map((after, i) => ({ after, deadline: stops[i].due == null ? null : (stops[i].due - now) / 1000 })), cost, endCost });
     if (!solved) throw new Error('첫 번째와 마지막 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
     return solved.order;
