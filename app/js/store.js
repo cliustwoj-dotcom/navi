@@ -26,10 +26,13 @@ const DEFAULTS = {
 };
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
+// 픽업에는 도착 시간, 맨 먼저, 맨 나중을 두지 않는다. 예전에 정해 둔 값이 순서를 바꾸지 않게 지운다.
+const plainPickups = (orders) => (orders ?? []).map((o) => ({ ...o, stops: o.stops.map((s) => (s.kind === 'P' ? { ...s, deadline: null, pos: null } : s)) }));
 const merge = (saved) => ({
   ...clone(DEFAULTS), ...saved,
   vehicle: { ...DEFAULTS.vehicle, ...saved?.vehicle },
   toll: { ...DEFAULTS.toll, ...saved?.toll },
+  orders: plainPickups(saved?.orders),
 });
 
 function load() {
