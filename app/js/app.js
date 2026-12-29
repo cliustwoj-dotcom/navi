@@ -660,8 +660,28 @@ function findGarage() {
   target = { title: '차고지 찾기', back: 'garage', text: state.garageText, note: '끝나고 돌아갈 곳으로 저장해요.', set: (place) => { state.garage = place; state.garageText = ''; draft = null; persist(); } };
   go('search');
 }
+// 링크로 받은 차고지 주소를 찾아 바로 등록한다. 주소로 못 찾으면 직접 고르게 둔다.
+async function registerGarage(id) {
+  const text = state.garageText;
+  let place = null;
+  try {
+    place = (await searchPlaces(getKey(), text))[0];
+  } catch (error) {
+    if (id === run) toast(error.message);
+    return;
+  }
+  if (id !== run || state.garageText !== text) return;
+  if (place?.name !== text) return toast('주소를 바로 찾지 못했어요. 눌러서 골라 주세요.');
+  Object.assign(state, { garage: place, garageText: '' });
+  ending = 'garage';
+  draft = null;
+  persist();
+  render();
+  toast('차고지를 등록했어요.');
+}
 views.garage = () => {
   const { garage } = state;
+  const after = state.garageText && getKey() ? () => registerGarage(run) : undefined;
   const done = () => { const to = settingUp ? 'home' : 'settings'; settingUp = false; go(to); };
   return { view: [head('차고지', settingUp ? null : 'settings'), h('div', { class: 'body' },
     section('기본 차고지', '모든 경로의 마지막 도착지로 써요. 설정에서 언제든 바꿀 수 있어요.', garage
@@ -675,7 +695,7 @@ views.garage = () => {
       persist();
       render();
     })),
-    h('div', { class: 'foot' }, garage ? btn(settingUp ? '시작하기' : '확인', 'main', done) : btn(settingUp ? '나중에 등록하기' : '설정으로', '', done)))] };
+    h('div', { class: 'foot' }, garage ? btn(settingUp ? '시작하기' : '확인', 'main', done) : btn(settingUp ? '나중에 등록하기' : '설정으로', '', done)))], after };
 };
 
 views.key = () => {
