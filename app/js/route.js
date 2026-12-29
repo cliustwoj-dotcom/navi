@@ -1,5 +1,5 @@
 // 남은 장소를 모아 순서를 정하고 두 가지 길을 비교한다.
-import { arrivals, buildConstraints, chainOrder, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs } from './plan.js';
+import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs, startDelivery } from './plan.js';
 import { PRACTICE_START } from './places.js';
 import { solveRoute } from './solver.js';
 import { getKey, ordersOn, state, vehicleSpec } from './store.js';
@@ -37,7 +37,7 @@ async function findStart() {
 
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-// 이동 시간표를 받고 추천순, 가까운순, 먼 거리순의 순서를 정한다. 도로별 비교는 compareRoutes가 한다.
+// 이동 시간표를 받고 추천순을 정한다. 가까운순과 먼 거리순은 orderFor로 나중에 푼다. 도로별 비교는 compareRoutes가 한다.
 export async function findOrders(day, returning) {
   const stops = pendingOf(day);
   if (!stops.length) throw new Error('들를 곳이 없어요.');
@@ -68,15 +68,17 @@ export async function findOrders(day, returning) {
   const now = Date.now();
   const n = stops.length;
   const constraints = buildConstraints(stops);
-  const solved = solveRoute({
-    stops: constraints.map((after, i) => ({ after, deadline: stops[i].due == null ? null : (stops[i].due - now) / 1000 })),
-    cost: matrix.slice(0, n + 1).map((row) => row.slice(0, n + 1)),
-    endCost: end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null,
-  });
-  if (!solved) throw new Error('맨 먼저와 맨 나중 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
-  const chain = (mode) => chainOrder(stops, constraints, distance, garage ? n + 1 : 0, mode);
-  const orders = { best: solved.order, near: chain('near'), far: chain('far') };
-  return { day, stops, start, end, garage, matrix, roughOrder, orders };
+  const away = distance[garage ? n + 1 : 0].slice(1, n + 1);
+  const cost = matrix.slice(0, n + 1).map((row) => row.slice(0, n + 1));
+  const endCost = end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null;
+  // 셋 다 전체 이동 시간이 가장 짧은 순서를 찾는다. near와 far는 첫 배송만 정해 놓고 푼다.
+  const orderFor = (mode) => {
+    const rules = mode === 'best' ? constraints : startDelivery(stops, constraints, away, mode);
+    const solved = solveRoute({ stops: rules.map((after, i) => ({ after, deadline: stops[i].due == null ? null : (stops[i].due - now) / 1000 })), cost, endCost });
+    if (!solved) throw new Error('맨 먼저와 맨 나중 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
+    return solved.order;
+  };
+  return { day, stops, start, end, garage, matrix, roughOrder, orderFor, orders: { best: orderFor('best') } };
 }
 
 function roughRoute(points, legs) {

@@ -56,32 +56,15 @@ export function chooseRoute(free, toll, limitMinutes) {
   return { pick: saved > 0 && (saved >= limitMinutes || toll.fare <= free.fare) ? 'toll' : 'free', saved };
 }
 
-// 첫 배송은 차고지에서 가장 가까운 곳(near)이나 가장 먼 곳(far)으로 정하고, 그다음부터는 직전 장소에서 가장 가까운 곳으로 잇는다.
-// distance의 0번은 출발지, k번 장소는 k+1이고 garage는 차고지의 번호다.
-// after는 buildConstraints의 결과이고, 서로 맞물린 조건이 없다고 확인된 뒤에 쓴다.
-export function chainOrder(list, after, distance, garage, mode) {
-  const left = new Set(list.keys());
-  const order = [];
-  let here = 0;
-  const visitNearest = (candidates) => {
-    const open = candidates.filter((i) => after[i].every((j) => !left.has(j)));
-    const next = open.reduce((a, b) => (distance[here][b + 1] < distance[here][a + 1] ? b : a));
-    left.delete(next);
-    order.push(next);
-    here = next + 1;
-  };
-  // 다른 배송을 기다리지 않는 배송 가운데 첫 배송을 고른다.
-  const firsts = [...left].filter((i) => list[i].kind === 'D' && after[i].every((j) => list[j].kind === 'P'));
-  if (firsts.length) {
-    const away = (i) => distance[garage][i + 1] * (mode === 'near' ? 1 : -1);
-    const target = firsts.reduce((a, b) => (away(b) < away(a) ? b : a));
-    // 그 배송에 필요한 픽업부터 들른다.
-    const needed = new Set([target]);
-    for (const i of needed) after[i].forEach((j) => needed.add(j));
-    while (left.has(target)) visitNearest([...needed].filter((i) => left.has(i)));
-  }
-  while (left.size) visitNearest([...left]);
-  return order;
+// 첫 배송을 차고지에서 가장 가까운 곳(near)이나 가장 먼 곳(far)으로 못박은 조건을 만든다. 나머지 순서는 추천순과 똑같이 푼다.
+// after는 buildConstraints의 결과, away[i]는 차고지에서 i번 장소까지의 거리다.
+export function startDelivery(list, after, away, mode) {
+  // "맨 나중"처럼 다른 배송을 기다려야 하는 곳은 첫 배송이 될 수 없다.
+  const firsts = [...list.keys()].filter((i) => list[i].kind === 'D' && after[i].every((j) => list[j].kind === 'P'));
+  if (!firsts.length) return after;
+  const sign = mode === 'near' ? 1 : -1;
+  const first = firsts.reduce((a, b) => (sign * away[b] < sign * away[a] ? b : a));
+  return after.map((before, i) => (list[i].kind === 'D' && i !== first && !before.includes(first) ? [...before, first] : before));
 }
 
 // 통행료 팁 한 줄. 할인 조건은 화면의 "통행료 팁"에 자세히 나온다.

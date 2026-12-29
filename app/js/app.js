@@ -306,9 +306,9 @@ async function work(job) {
 }
 // 한 순서의 두 가지 길을 채운다. 같은 순서가 이미 있으면 그대로 써서 TMAP 횟수를 아낀다.
 async function fillSort(mine, id) {
-  const sequence = mine.base.orders[id];
-  const same = Object.values(mine.routes).find((r) => r?.sequence.join() === sequence.join());
   try {
+    const sequence = (mine.base.orders[id] ??= mine.base.orderFor(id));
+    const same = Object.values(mine.routes).find((r) => r?.sequence.join() === sequence.join());
     mine.routes[id] = same ?? await compareRoutes(mine.base, sequence);
     delete mine.failed[id];
   } catch (error) {
@@ -319,6 +319,7 @@ async function fillBoard(mine) {
   for (const id of ['near', 'far']) {
     if (board !== mine || !draft) return;
     if (mine.routes[id] || mine.failed[id]) continue;
+    await new Promise((resolve) => setTimeout(resolve, 30)); // 계산하기 전에 화면부터 보여준다
     await fillSort(mine, id);
     if (board === mine && draft && location.hash === '#compare') keepScroll();
   }
@@ -348,9 +349,9 @@ function findStartPlace() {
 }
 
 const SORTS = {
-  best: ['추천순', '도착 시간 조건을 지키면서 가장 빨리 끝나는 순서예요.'],
-  near: ['가까운순', '첫 배송은 차고지에서 가장 가까운 곳, 그다음은 직전 장소에서 가까운 곳으로 가요.'],
-  far: ['먼 거리순', '첫 배송은 차고지에서 가장 먼 곳, 그다음은 직전 장소에서 가까운 곳으로 가요.'],
+  best: ['추천순', '전체가 가장 빨리 끝나는 순서예요.'],
+  near: ['가까운순', '차고지에서 가장 가까운 배송부터 시작해, 나머지를 가장 빨리 도는 순서예요.'],
+  far: ['먼 거리순', '차고지에서 가장 먼 배송부터 시작해, 나머지를 가장 빨리 도는 순서예요.'],
   manual: ['직접', '직접 바꾼 순서예요.'],
 };
 views.compare = () => {
