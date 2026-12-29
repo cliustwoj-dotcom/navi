@@ -74,7 +74,7 @@ function makeMap(box, pins, line, big) {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
   if (line?.length > 1) L.polyline(line, { color: '#14181f', weight: 5, opacity: 0.85, interactive: false }).addTo(m);
   for (const p of pins) {
-    const size = p.kind === 'me' ? 18 : 28;
+    const size = 28;
     const dot = h('div', { class: `pin ${p.kind}${p.off ? ' off' : ''}`, style: `width:${size}px;height:${size}px` }, p.label ? String(p.label) : '');
     const marker = L.marker([p.lat, p.lon], { icon: L.divIcon({ html: dot, className: '', iconSize: [size, size] }), interactive: big, keyboard: big, alt: p.name ?? '' }).addTo(m);
     if (big && p.name) marker.bindPopup(h('b', null, p.name));

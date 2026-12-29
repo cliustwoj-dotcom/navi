@@ -388,8 +388,8 @@ views.compare = () => {
   const view = [
     head('경로 비교', 'home'),
     h('div', { class: 'trip' },
-      h('b', null, '출발'), h('span', null, draft.base.start.name), h('button', { type: 'button', class: 'chip', onclick: changeStart }, '출발지 변경'),
-      h('b', null, '도착'), h('span', null, end ? (isGarage(end.place) ? `차고지 (${end.place.name})` : end.place.name) : state.garage ? '마지막 배송 장소' : '차고지를 등록해 주세요'), h('button', { type: 'button', class: 'chip', onclick: changeEnd }, '도착지 변경')),
+      h('b', null, '출발'), h('span', null, endpointName(draft.base.start)), h('button', { type: 'button', class: 'chip', onclick: changeStart }, '출발지 변경'),
+      h('b', null, '도착'), h('span', null, end ? endpointName(end.place) : state.garage ? '마지막 배송 장소' : '차고지를 등록해 주세요'), h('button', { type: 'button', class: 'chip', onclick: changeEnd }, '도착지 변경')),
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard)),
@@ -398,20 +398,22 @@ views.compare = () => {
       h('div', { class: 'routes' }, ['free', 'toll'].map(card)),
       old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
-      h('div', { style: 'margin-top:12px' }, stopRows(rows), finishRow(end)),
+      h('div', { style: 'margin-top:12px' }, endpointRow('출', '출발', draft.base.start, new Date()), stopRows(rows), finishRow(end)),
       h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding:8px 0 4px' }, '배송 장소 옆 km는 픽업 장소에서 그 배송 장소까지 바로 갈 때의 거리예요. 도착 시간은 운전 시간만 계산했어요.'),
       draft.practice && h('p', { class: 'note' }, '연습용 어림값이에요. 직선거리로 계산해서 실제와 달라요.'),
       !draft.practice && draft.base.roughOrder && h('p', { class: 'note' }, '도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요.'),
       h('div', { class: 'note between' }, `통행료 팁: ${tollTip(state.toll, new Date())}`, link('보기', () => go('tips'))),
       h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn('이 경로로 확정', 'main', confirm)))),
   ];
-  return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me' }, ...pinsOf(rows), ...finishPin(end)], route.line) };
+  return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me', label: '출' }, ...pinsOf(rows), ...finishPin(end)], route.line) };
 };
 const stopRows = (rows, offset = 0) => rows.map((r, i) => h('div', { class: 'item', style: 'min-height:42px;padding:5px 0' },
   h('span', { class: 'no' }, String(i + 1 + offset)), kind(r.stop.kind), h('span', { class: 'grow' }, r.stop.place.name, r.fromPickup != null && h('span', { class: 'sub b', style: 'white-space:nowrap' }, ` ${km(r.fromPickup)}`)),
   h('span', { class: 'sub', style: 'flex:none' }, `주문 ${r.stop.order.no}`), h('span', { class: `time${r.late ? ' warn' : ''}` }, clock(r.arrival))));
-const finishRow = (f) => f && h('div', { class: 'item', style: 'min-height:42px;padding:5px 0' },
-  h('span', { class: 'no' }, '끝'), h('span', { class: 'kind' }, '도착'), h('span', { class: 'grow' }, isGarage(f.place) ? `차고지 (${f.place.name})` : f.place.name), h('span', { class: 'time' }, clock(f.arrival)));
+const endpointName = (place) => (isGarage(place) ? `차고지 (${place.name})` : place.name);
+const endpointRow = (no, title, place, time) => h('div', { class: 'item', style: 'min-height:42px;padding:5px 0' },
+  h('span', { class: 'no' }, no), h('span', { class: 'kind' }, title), h('span', { class: 'grow' }, endpointName(place)), h('span', { class: 'time' }, clock(time)));
+const finishRow = (f) => f && endpointRow('끝', '도착', f.place, f.arrival);
 const finishPin = (f) => (f ? [{ ...f.place, kind: 'end', label: '끝' }] : []);
 
 // 출발지와 도착지 바꾸기. 바꾸면 처음부터 다시 탐색한다.
