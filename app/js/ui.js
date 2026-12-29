@@ -68,7 +68,8 @@ export function dropMap() {
 // pins: [{ lat, lon, name, label, kind: 'P'|'D'|'me'|'end', off }]
 function makeMap(box, pins, line, big) {
   const L = window.L;
-  const m = L.map(box, { zoomControl: big, ...(big ? {} : { dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }) });
+  // 작은 지도는 두 손가락으로 확대하고 옮긴다. 한 손가락은 화면을 넘기는 데 쓴다.
+  const m = L.map(box, { zoomControl: big, touchZoom: true, ...(big ? {} : { dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }) });
   m.attributionControl.setPrefix(false);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
   if (line?.length > 1) L.polyline(line, { color: '#14181f', weight: 5, opacity: 0.85, interactive: false }).addTo(m);
