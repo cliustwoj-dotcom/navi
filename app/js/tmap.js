@@ -129,14 +129,17 @@ export async function routeThrough(key, points, option, vehicle, now) {
   };
   const truck = {
     truckType: '1', truckWidth: String(Math.ceil(vehicle.width)), truckHeight: String(Math.ceil(vehicle.height)), truckLength: String(Math.ceil(vehicle.length)),
-    truckWeight: String(vehicle.load), truckTotalWeight: String(vehicle.weight + vehicle.load),
+    // TMAP은 무게를 500kg부터 받는다.
+    truckWeight: String(Math.max(500, vehicle.load)), truckTotalWeight: String(Math.max(500, vehicle.weight + vehicle.load)),
   };
   let data;
+  let noTruck = false; // 차 크기를 빼고 찾았는지. 화면에서 꼭 알린다.
   try {
     data = await call(key, 'routes/routeSequential30', { body: { ...base, ...truck } });
   } catch (error) {
     if (error.status !== 400) throw error;
     data = await call(key, 'routes/routeSequential30', { body: base });
+    noTruck = true;
   }
   const p = data?.properties;
   if (!Number.isFinite(Number(p?.totalTime)) || !p?.totalTime) throw new TmapError('경로 결과가 비어 있어요.', 200);
@@ -144,6 +147,7 @@ export async function routeThrough(key, points, option, vehicle, now) {
     time: Number(p.totalTime),
     distance: Number(p.totalDistance),
     fare: Number(p.totalFare) || 0,
+    noTruck,
     line: (data.features ?? []).filter((f) => f.geometry?.type === 'LineString').flatMap((f) => f.geometry.coordinates.map(([lon, lat]) => [lat, lon])),
   };
 }

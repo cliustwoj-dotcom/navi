@@ -421,6 +421,7 @@ views.compare = () => {
         board.sort === 'far' && !draft.base.end && ' 도착지를 정하면 도착지 기준으로 바뀌어요.'),
       h('div', { class: 'routes' }, ['free', 'toll'].map(card)),
       old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
+      route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 설정의 내 차 값을 확인해 주세요.'),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
       h('div', { style: 'margin-top:12px' }, endpointRow('출', '출발', draft.base.start, new Date()), stopRows(rows), finishRow(end)),
       h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding:8px 0 4px' }, '배송 장소 옆 km는 픽업 장소에서 그 배송 장소까지 바로 갈 때의 거리예요. 도착 시간은 운전 시간만 계산했어요.'),
@@ -646,6 +647,7 @@ views.car = () => {
     !v.custom && section('캡 모양', null, picks(MODELS.filter((m) => m.drive === model.drive).map((m) => [m.cab, m.cab]), model.cab, (c) => choose(model.drive, c))),
     section('차 크기', v.custom ? null : '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
     h('div', { class: 'between', style: 'min-height:64px' }, v.loadHeight ? `짐 포함 높이 ${meters(v.loadHeight)}` : '짐이 차보다 높나요?', h('button', { type: 'button', class: 'chip', onclick: askHeight }, '높이 입력')),
+    h('p', { class: 'note' }, '이 값은 경로를 찾을 때 TMAP에 보내요. 길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 짐 포함 높이를 넣어 주세요.'),
     h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'toll'))))] };
 };
 const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];

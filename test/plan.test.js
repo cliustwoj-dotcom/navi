@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip } from '../app/js/plan.js';
 import { solveRoute } from '../app/js/solver.js';
-import { searchPlaces, tmapLink } from '../app/js/tmap.js';
+import { routeThrough, searchPlaces, tmapLink } from '../app/js/tmap.js';
 
 const stop = (orderId, kind, pos = null) => ({ orderId, kind, pos });
 const flat = (n) => Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (__, j) => (i === j ? 0 : 1 + ((i * 7 + j * 3) % 5))));
@@ -116,6 +116,27 @@ test('주소와 장소 검색에 함께 나온 같은 주소는 하나만 보인
     coordinate = [...coordinate, { ...coordinate[0], newLat: '35.17001' }];
     assert.deepEqual(await names('나무7길19'), ['나무7길19', '옆집', '먼 곳']);
     assert.deepEqual(await names('가게'), ['빌라', '가게', '옆집', '먼 곳']);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('차 크기와 짐 높이를 경로 요청에 보내고, 빼고 찾았으면 알린다', async () => {
+  const original = globalThis.fetch;
+  const sent = [];
+  let refuse = false;
+  globalThis.fetch = async (url, { body }) => {
+    const data = JSON.parse(body);
+    sent.push(data);
+    if (refuse && data.truckType) return { ok: false, status: 400 };
+    return { ok: true, status: 200, json: async () => ({ properties: { totalTime: '60', totalDistance: '100', totalFare: '0' }, features: [] }) };
+  };
+  try {
+    const go = () => routeThrough('k', [{ name: '가', lat: 35, lon: 126 }, { name: '나', lat: 35.1, lon: 126.1 }], '1', { height: 250, length: 512.5, width: 174, weight: 1690, load: 300 }, new Date());
+    assert.equal((await go()).noTruck, false);
+    assert.deepEqual([sent[0].truckType, sent[0].truckHeight, sent[0].truckLength, sent[0].truckWidth, sent[0].truckWeight, sent[0].truckTotalWeight], ['1', '250', '513', '174', '500', '1990']);
+    refuse = true;
+    assert.equal((await go()).noTruck, true);
   } finally {
     globalThis.fetch = original;
   }
