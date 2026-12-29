@@ -72,7 +72,11 @@ function makeMap(box, pins, line, big) {
   const m = L.map(box, { zoomControl: big, touchZoom: true, ...(big ? {} : { scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }) });
   m.attributionControl.setPrefix(false);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-  if (line?.length > 1) L.polyline(line, { color: '#14181f', weight: 5, opacity: 0.85, interactive: false }).addTo(m);
+  if (line?.length > 1) {
+    // 흰 테두리를 깔아 지도의 도로와 섞이지 않게 한다.
+    L.polyline(line, { color: '#fff', weight: 8, opacity: 0.9, interactive: false }).addTo(m);
+    L.polyline(line, { color: '#3d9bff', weight: 4, interactive: false }).addTo(m);
+  }
   for (const p of pins) {
     const size = 28;
     const dot = h('div', { class: `pin ${p.kind}${p.off ? ' off' : ''}`, style: `width:${size}px;height:${size}px` }, p.label ? String(p.label) : '');
