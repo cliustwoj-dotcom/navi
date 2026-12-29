@@ -145,9 +145,9 @@ views.order = () => {
         h('div', { class: 'grow' }, h('div', { class: 'b', style: 'font-size:18px' }, stop.place.name), h('div', { class: 'sub' }, stop.doneAt ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr)),
         !stop.doneAt && link('변경', () => pickPlace(stop)),
         !stop.doneAt && stop.kind === 'D' && drops.length > 1 && link('빼기', () => remove(stop))),
-      !stop.doneAt && stop.kind === 'D' && h('div', { class: 'chips' },
-        chip(stop.deadline ? `${stop.deadline}까지` : '도착 시간', stop.deadline, () => askTime(stop)),
-        chip('맨 먼저', stop.pos === 'first', () => setPos('first')), chip('맨 나중', stop.pos === 'last', () => setPos('last')),
+      !stop.doneAt && h('div', { class: 'chips' },
+        stop.kind === 'D' && [chip(stop.deadline ? `${stop.deadline}까지` : '도착 시간', stop.deadline, () => askTime(stop)),
+          chip('맨 먼저', stop.pos === 'first', () => setPos('first')), chip('맨 나중', stop.pos === 'last', () => setPos('last'))],
         chip('메모', stop.memo, () => askMemo(stop))),
       stop.memo && h('div', { class: 'sub' }, `메모: ${stop.memo}`));
   };
