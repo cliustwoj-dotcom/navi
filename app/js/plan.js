@@ -56,31 +56,25 @@ export function chooseRoute(free, toll, limitMinutes) {
   return { pick: saved > 0 && (saved >= limitMinutes || toll.fare <= free.fare) ? 'toll' : 'free', saved };
 }
 
-// 거리로 줄을 세운 순서. after는 buildConstraints의 결과, distance[i][j]의 0번은 출발지이고 k번 장소는 k+1이다.
-// - near: 지금 있는 곳에서 가장 가까운 곳으로 차례로 간다.
-// - far: 짐을 실은 곳에서 가장 먼 곳부터 간다. 실은 짐이 없으면 가까운 픽업에 먼저 들르고, 거기서부터 거리를 잰다.
-export function sortByDistance(list, after, distance, mode) {
-  const left = new Set(list.keys());
+// 기준 장소(차고지)에서 잰 거리로 줄을 세운 순서. away[i]는 기준에서 i번 장소까지의 거리다.
+// after는 buildConstraints의 결과이고, 서로 맞물린 조건이 없다고 확인된 뒤에 쓴다.
+// - near: 지금 갈 수 있는 곳 가운데 가장 가까운 곳을 차례로 고른다.
+// - far: 가장 먼 곳을 고르고, 먼저 들러야 할 픽업이 남았으면 거기부터 간다.
+export function sortByDistance(after, away, mode) {
+  const left = new Set(away.keys());
   const order = [];
-  let here = 0;
-  let base = null;
+  const waiting = (i) => after[i].filter((j) => left.has(j));
+  const farthest = (list) => list.reduce((a, b) => (away[b] > away[a] ? b : a));
   while (left.size) {
-    const open = [...left].filter((i) => after[i].every((j) => !left.has(j)));
-    if (!open.length) return null;
-    const nearest = () => open.reduce((a, b) => (distance[here][b + 1] < distance[here][a + 1] ? b : a));
     let next;
     if (mode === 'near') {
-      next = nearest();
-    } else if (base == null && open.every((i) => list[i].kind === 'P')) {
-      next = nearest();
-      base = next + 1;
+      next = [...left].filter((i) => !waiting(i).length).reduce((a, b) => (away[b] < away[a] ? b : a));
     } else {
-      base ??= 0;
-      next = open.reduce((a, b) => (distance[base][b + 1] > distance[base][a + 1] ? b : a));
+      next = farthest([...left]);
+      while (waiting(next).length) next = farthest(waiting(next));
     }
     left.delete(next);
     order.push(next);
-    here = next + 1;
   }
   return order;
 }

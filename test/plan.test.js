@@ -46,20 +46,19 @@ test('유료도로 추천 기준', () => {
   assert.equal(chooseRoute(route(60, 0), null, 10).pick, 'free');
 });
 
-test('가까운순과 먼 거리순', () => {
-  // 한 줄 위의 위치: 출발 0, 픽업 10, 배송 12, 30, 5
-  const spots = [0, 10, 12, 30, 5];
-  const distance = spots.map((a) => spots.map((b) => Math.abs(a - b)));
+test('차고지 기준 가까운순과 먼 거리순', () => {
+  const sort = (stops, away, mode) => sortByDistance(buildConstraints(stops), away, mode);
   const list = [stop('a', 'P'), stop('a', 'D'), stop('a', 'D'), stop('a', 'D')];
-  const sort = (stops, mode) => sortByDistance(stops, buildConstraints(stops), distance, mode);
-  assert.deepEqual(sort(list, 'near'), [0, 1, 3, 2]);
-  assert.deepEqual(sort(list, 'far'), [0, 2, 3, 1]);
-  // 짐을 이미 실었으면 지금 위치에서 잰다.
-  assert.deepEqual(sort(list.map((s, i) => (i ? s : stop('b', 'D'))), 'far'), [2, 1, 0, 3]);
+  assert.deepEqual(sort(list, [10, 12, 30, 5], 'near'), [0, 3, 1, 2]);
+  assert.deepEqual(sort(list, [10, 12, 30, 5], 'far'), [0, 2, 1, 3]);
+  // 짐을 이미 실었으면 픽업 없이 거리만 본다.
+  assert.deepEqual(sort(list.slice(1), [12, 30, 5], 'far'), [1, 0, 2]);
+  // 먼 거리순: 가까운 픽업(3)의 먼 배송(20)이 먼 픽업(9)의 배송(10)보다 앞선다.
+  assert.deepEqual(sort([stop('a', 'P'), stop('a', 'D'), stop('b', 'P'), stop('b', 'D')], [3, 20, 9, 10], 'far'), [0, 1, 2, 3]);
   // 여러 주문과 맨 먼저, 맨 나중 조건도 지킨다.
   const mixed = [stop('a', 'P'), stop('a', 'D', 'last'), stop('b', 'P'), stop('b', 'D', 'first')];
   for (const mode of ['near', 'far']) {
-    const order = sort(mixed, mode);
+    const order = sort(mixed, [4, 1, 9, 2], mode);
     assert.equal(order.at(-1), 1);
     assert.ok(pickupsFirst(order.map((i) => mixed[i])));
   }

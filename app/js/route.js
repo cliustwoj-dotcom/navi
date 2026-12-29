@@ -43,8 +43,10 @@ export async function findOrders(day, returning) {
   if (!stops.length) throw new Error('들를 곳이 없어요.');
   if (stops.length > MAX_STOPS) throw new Error(`한 번에 ${MAX_STOPS}곳까지 계산할 수 있어요. 지금은 ${stops.length}곳이에요.`);
   const start = await findStart();
-  const end = returning ? state.garage : null;
-  const points = [start, ...stops.map((s) => s.place), ...(end ? [end] : [])];
+  const { garage } = state;
+  const end = returning ? garage : null;
+  // 복귀하지 않아도 차고지를 넣는다. 가까운순과 먼 거리순의 기준이다.
+  const points = [start, ...stops.map((s) => s.place), ...(garage ? [garage] : [])];
   const key = getKey();
   const rough = roughMatrix(points);
   let matrix = rough;
@@ -72,8 +74,9 @@ export async function findOrders(day, returning) {
     endCost: end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null,
   });
   if (!solved) throw new Error('맨 먼저와 맨 나중 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
-  const orders = { best: solved.order, near: sortByDistance(stops, constraints, distance, 'near'), far: sortByDistance(stops, constraints, distance, 'far') };
-  return { day, stops, start, end, matrix, roughOrder, orders };
+  const away = distance[garage ? n + 1 : 0].slice(1, n + 1);
+  const orders = { best: solved.order, near: sortByDistance(constraints, away, 'near'), far: sortByDistance(constraints, away, 'far') };
+  return { day, stops, start, end, garage, matrix, roughOrder, orders };
 }
 
 function roughRoute(points, legs) {
