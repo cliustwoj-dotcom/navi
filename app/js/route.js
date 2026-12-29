@@ -75,7 +75,7 @@ export async function findOrders(day, returning) {
   const orderFor = (mode) => {
     const rules = mode === 'best' ? constraints : startDelivery(stops, constraints, away, mode);
     const solved = solveRoute({ stops: rules.map((after, i) => ({ after, deadline: stops[i].due == null ? null : (stops[i].due - now) / 1000 })), cost, endCost });
-    if (!solved) throw new Error('맨 먼저와 맨 나중 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
+    if (!solved) throw new Error('첫 번째와 마지막 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
     return solved.order;
   };
   return { day, stops, start, end, garage, matrix, roughOrder, orderFor, orders: { best: orderFor('best') } };
