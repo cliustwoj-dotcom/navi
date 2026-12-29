@@ -508,6 +508,14 @@ views.drive = () => {
   const total = done + rows.length;
   const all = stopsOf(plan.day);
   const loaded = [...new Set(all.filter((s) => s.kind === 'D' && !s.doneAt && all.some((p) => p.orderId === s.orderId && p.kind === 'P' && p.doneAt)).map((s) => s.order.no))];
+  // 들르는 순서로 그 주문의 몇 번째 배송인지. 배송이 한 곳뿐이면 적지 않는다.
+  const turnOf = (s) => {
+    const mine = all.filter((x) => x.kind === 'D' && x.orderId === s.orderId);
+    if (mine.length < 2) return '';
+    if (s.kind === 'P') return ` (배송 ${mine.length}곳)`;
+    const before = mine.filter((x) => x.doneAt).length + rows.slice(0, rows.findIndex((r) => r.stop.id === s.id)).filter((r) => mine.some((x) => x.id === r.stop.id)).length;
+    return ` (${mine.length}곳 중 ${before + 1}번째)`;
+  };
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
   const box = mapBox(220);
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
@@ -516,12 +524,12 @@ views.drive = () => {
       h('h1', null, '운행 중 ', h('span', { style: 'font-weight:500' }, `${done} / ${total} 완료`)), clockBox()),
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
-      h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}, 주문 ${stop.order.no}`), h('span', null, `${clock(now.arrival)} 도착 예정`)),
+      h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}, 주문 ${stop.order.no}${turnOf(stop)}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
       h('div', { class: 'place' }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
       (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', startSearch)),
-      next && h('div', { class: 'item' }, h('span', { class: 'grow' }, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), ` ${next.stop.place.name}`), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
+      next && h('div', { class: 'item' }, h('span', { class: 'grow' }, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), ` ${next.stop.place.name}`, h('small', null, `주문 ${next.stop.order.no}${turnOf(next.stop)}`)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       h('div', { class: 'item' }, h('span', { class: 'grow' }, '지금 실은 짐'), h('b', null, loaded.length ? loaded.map((n) => `주문 ${n}`).join(', ') : '없음')),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
