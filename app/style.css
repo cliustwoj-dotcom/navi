@@ -76,6 +76,11 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .route { display: grid; padding: 10px 12px; border: 2px solid #c3cad4; border-radius: 12px; background: #fff; font-size: 15px; text-align: left; }
 .route strong { font-size: 22px; line-height: 1.3; }
 .route[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.route.off { align-content: center; border-style: dashed; color: var(--sub); }
+.sorts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.sort { display: grid; justify-items: center; padding: 8px 2px; font-size: 16px; line-height: 1.35; }
+.sort span { min-height: 1.35em; font-size: 14px; font-weight: 400; }
+.group { margin: 18px 0 8px; }
 .moves { display: flex; gap: 8px; }
 .moves button { width: 48px; height: 48px; border: 1.5px solid var(--edge); border-radius: 10px; background: #fff; }
 .moves button:disabled { opacity: .3; }

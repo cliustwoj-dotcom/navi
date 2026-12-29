@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, tollTip } from '../app/js/plan.js';
+import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, sortByDistance, tollTip } from '../app/js/plan.js';
 import { solveRoute } from '../app/js/solver.js';
 import { tmapLink } from '../app/js/tmap.js';
 
@@ -41,9 +41,28 @@ test('유료도로 추천 기준', () => {
   assert.equal(chooseRoute(route(60, 0), route(55, 2900), 10).pick, 'free');
   assert.equal(chooseRoute(route(60, 0), route(45, 2900), 10).pick, 'toll');
   assert.equal(chooseRoute(route(60, 0), route(50, 2900), 10).pick, 'toll');
-  assert.deepEqual(chooseRoute(route(60, 0), route(60, 2900), 10).show, ['free']);
-  assert.deepEqual(chooseRoute(route(60, 0), route(55, 0), 10).show, ['toll']);
+  assert.deepEqual(chooseRoute(route(60, 0), route(60, 2900), 10), { pick: 'free', saved: 0 });
+  assert.deepEqual(chooseRoute(route(60, 0), route(55, 0), 10), { pick: 'toll', saved: 5 });
   assert.equal(chooseRoute(route(60, 0), null, 10).pick, 'free');
+});
+
+test('가까운순과 먼 거리순', () => {
+  // 한 줄 위의 위치: 출발 0, 픽업 10, 배송 12, 30, 5
+  const spots = [0, 10, 12, 30, 5];
+  const distance = spots.map((a) => spots.map((b) => Math.abs(a - b)));
+  const list = [stop('a', 'P'), stop('a', 'D'), stop('a', 'D'), stop('a', 'D')];
+  const sort = (stops, mode) => sortByDistance(stops, buildConstraints(stops), distance, mode);
+  assert.deepEqual(sort(list, 'near'), [0, 1, 3, 2]);
+  assert.deepEqual(sort(list, 'far'), [0, 2, 3, 1]);
+  // 짐을 이미 실었으면 지금 위치에서 잰다.
+  assert.deepEqual(sort(list.map((s, i) => (i ? s : stop('b', 'D'))), 'far'), [2, 1, 0, 3]);
+  // 여러 주문과 맨 먼저, 맨 나중 조건도 지킨다.
+  const mixed = [stop('a', 'P'), stop('a', 'D', 'last'), stop('b', 'P'), stop('b', 'D', 'first')];
+  for (const mode of ['near', 'far']) {
+    const order = sort(mixed, mode);
+    assert.equal(order.at(-1), 1);
+    assert.ok(pickupsFirst(order.map((i) => mixed[i])));
+  }
 });
 
 test('도착 시간과 늦는 시간', () => {

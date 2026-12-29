@@ -1,9 +1,9 @@
 // 남은 장소를 모아 순서를 정하고 두 가지 길을 비교한다.
-import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs } from './plan.js';
+import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs, sortByDistance } from './plan.js';
 import { PRACTICE_START } from './places.js';
 import { solveRoute } from './solver.js';
 import { getKey, ordersOn, state, vehicleSpec } from './store.js';
-import { routeThrough, timeMatrix } from './tmap.js';
+import { routeThrough, roadMatrix } from './tmap.js';
 
 export const MAX_STOPS = 20;
 
@@ -37,8 +37,8 @@ async function findStart() {
 
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-// 이동 시간표를 받고 가장 좋은 순서를 정한다.
-export async function findRoute(day, returning) {
+// 이동 시간표를 받고 추천순, 가까운순, 먼 거리순의 순서를 정한다. 도로별 비교는 compareRoutes가 한다.
+export async function findOrders(day, returning) {
   const stops = pendingOf(day);
   if (!stops.length) throw new Error('들를 곳이 없어요.');
   if (stops.length > MAX_STOPS) throw new Error(`한 번에 ${MAX_STOPS}곳까지 계산할 수 있어요. 지금은 ${stops.length}곳이에요.`);
@@ -48,10 +48,14 @@ export async function findRoute(day, returning) {
   const key = getKey();
   const rough = roughMatrix(points);
   let matrix = rough;
+  let distance = points.map((a) => points.map((b) => haversine(a, b)));
   let roughOrder = true;
   if (key) {
     try {
-      matrix = (await timeMatrix(key, points)).map((row, i) => row.map((v, j) => v ?? rough[i][j]));
+      const road = await roadMatrix(key, points);
+      matrix = road.time.map((row, i) => row.map((v, j) => v ?? rough[i][j]));
+      const straight = distance;
+      distance = road.distance.map((row, i) => row.map((v, j) => v ?? straight[i][j] * ROUGH_DETOUR));
       roughOrder = false;
     } catch (error) {
       // 키나 인터넷 문제는 뒤의 계산도 안 되므로 바로 알린다.
@@ -61,13 +65,15 @@ export async function findRoute(day, returning) {
   await nextFrame();
   const now = Date.now();
   const n = stops.length;
+  const constraints = buildConstraints(stops);
   const solved = solveRoute({
-    stops: buildConstraints(stops).map((after, i) => ({ after, deadline: stops[i].due == null ? null : (stops[i].due - now) / 1000 })),
+    stops: constraints.map((after, i) => ({ after, deadline: stops[i].due == null ? null : (stops[i].due - now) / 1000 })),
     cost: matrix.slice(0, n + 1).map((row) => row.slice(0, n + 1)),
     endCost: end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null,
   });
   if (!solved) throw new Error('맨 먼저와 맨 나중 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
-  return compareRoutes({ day, stops, start, end, matrix, roughOrder, best: solved.order }, solved.order);
+  const orders = { best: solved.order, near: sortByDistance(stops, constraints, distance, 'near'), far: sortByDistance(stops, constraints, distance, 'far') };
+  return { day, stops, start, end, matrix, roughOrder, orders };
 }
 
 function roughRoute(points, legs) {

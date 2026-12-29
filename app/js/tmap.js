@@ -66,14 +66,17 @@ export async function searchPlaces(key, text) {
   return found;
 }
 
-export async function timeMatrix(key, points) {
+// 모든 장소 사이의 이동 시간(초)과 거리(m). 못 구한 칸은 null이다.
+export async function roadMatrix(key, points) {
   const list = points.map((p) => ({ lon: String(p.lon), lat: String(p.lat) }));
   const data = await call(key, 'matrix', { body: { origins: list, destinations: list, transportMode: 'car', metric: 'Recommendation' } });
   if (!data?.matrixRoutes?.length) throw new TmapError('이동 시간표가 비어 있어요.', 200);
-  // 못 구한 칸은 null로 남긴다.
-  const table = points.map((_, i) => points.map((__, j) => (i === j ? 0 : null)));
-  for (const r of data?.matrixRoutes ?? []) if (r.originIndex !== r.destinationIndex) table[r.originIndex][r.destinationIndex] = Number.isFinite(r.duration) ? r.duration : null;
-  return table;
+  const table = (field) => {
+    const rows = points.map((_, i) => points.map((__, j) => (i === j ? 0 : null)));
+    for (const r of data.matrixRoutes) if (r.originIndex !== r.destinationIndex && Number.isFinite(r[field])) rows[r.originIndex][r.destinationIndex] = r[field];
+    return rows;
+  };
+  return { time: table('duration'), distance: table('distance') };
 }
 
 const two = (v) => String(v).padStart(2, '0');

@@ -49,14 +49,40 @@ export function scaleLegs(legs, total) {
   return sum > 0 ? legs.map((s) => (s * total) / sum) : legs.map(() => total / Math.max(1, legs.length));
 }
 
-// 유료도로가 기준(분) 이상 빠르면 유료도로를 추천한다. 돈을 더 내도 빠르지 않으면 보여주지 않는다.
+// 유료도로가 기준(분) 이상 빠르거나, 돈을 더 내지 않고 빠르면 유료도로를 추천한다.
 export function chooseRoute(free, toll, limitMinutes) {
-  if (!free) return { show: toll ? ['toll'] : [], pick: toll ? 'toll' : null, saved: 0 };
-  if (!toll) return { show: ['free'], pick: 'free', saved: 0 };
+  if (!free || !toll) return { pick: free ? 'free' : toll ? 'toll' : null, saved: 0 };
   const saved = Math.round((free.time - toll.time) / 60);
-  if (saved <= 0) return { show: ['free'], pick: 'free', saved: 0 };
-  if (toll.fare <= free.fare) return { show: ['toll'], pick: 'toll', saved };
-  return { show: ['free', 'toll'], pick: saved >= limitMinutes ? 'toll' : 'free', saved };
+  return { pick: saved > 0 && (saved >= limitMinutes || toll.fare <= free.fare) ? 'toll' : 'free', saved };
+}
+
+// 거리로 줄을 세운 순서. after는 buildConstraints의 결과, distance[i][j]의 0번은 출발지이고 k번 장소는 k+1이다.
+// - near: 지금 있는 곳에서 가장 가까운 곳으로 차례로 간다.
+// - far: 짐을 실은 곳에서 가장 먼 곳부터 간다. 실은 짐이 없으면 가까운 픽업에 먼저 들르고, 거기서부터 거리를 잰다.
+export function sortByDistance(list, after, distance, mode) {
+  const left = new Set(list.keys());
+  const order = [];
+  let here = 0;
+  let base = null;
+  while (left.size) {
+    const open = [...left].filter((i) => after[i].every((j) => !left.has(j)));
+    if (!open.length) return null;
+    const nearest = () => open.reduce((a, b) => (distance[here][b + 1] < distance[here][a + 1] ? b : a));
+    let next;
+    if (mode === 'near') {
+      next = nearest();
+    } else if (base == null && open.every((i) => list[i].kind === 'P')) {
+      next = nearest();
+      base = next + 1;
+    } else {
+      base ??= 0;
+      next = open.reduce((a, b) => (distance[base][b + 1] > distance[base][a + 1] ? b : a));
+    }
+    left.delete(next);
+    order.push(next);
+    here = next + 1;
+  }
+  return order;
 }
 
 // 통행료 팁 한 줄. 할인 조건은 화면의 "통행료 팁"에 자세히 나온다.
