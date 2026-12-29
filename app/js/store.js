@@ -19,6 +19,7 @@ const DEFAULTS = {
   vehicle: { model: 'b1-2-s', custom: null, loadHeight: null },
   toll: { business: true, pass: true, night: false, limit: 10 },
   garage: null,
+  garageText: '',
   autoOpen: true,
   orders: [],
   plan: null,

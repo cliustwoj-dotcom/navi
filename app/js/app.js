@@ -1,4 +1,4 @@
-import { PRACTICE_PLACES } from './places.js';
+import { PRACTICE_ADDR, PRACTICE_PLACES } from './places.js';
 import { pickupsFirst, tollTip } from './plan.js';
 import { compareRoutes, confirmPlan, findRoute, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
@@ -31,7 +31,17 @@ let target = null; // 검색 결과가 들어갈 곳 { title, kind, back, set }
 let run = 0;
 
 const go = (name) => (location.hash === `#${name}` ? render() : (location.hash = name));
+// 개인용 시작 링크(#garage=주소). 공개된 코드에 주소를 적지 않고, 찾을 글자만 휴대폰에 넘겨준다.
+function readGarageLink() {
+  if (!location.hash.startsWith('#garage=')) return;
+  try {
+    state.garageText = decodeURIComponent(location.hash.slice(8)).trim().slice(0, 100);
+    persist();
+  } catch { /* 깨진 링크 */ }
+  history.replaceState(null, '', '#garage');
+}
 function render() {
+  readGarageLink();
   run++;
   let name = location.hash.slice(1) || 'home';
   if (!views[name]) name = 'home';
@@ -234,7 +244,14 @@ views.search = () => {
   const form = h('form', { class: 'search', onsubmit: (e) => { e.preventDefault(); input.blur(); find(); } }, input,
     h('button', { class: 'btn', 'aria-label': '찾기' }, icon('search')),
     h('button', { type: 'button', class: 'btn main', 'aria-label': '음성으로 입력', onclick: () => listen(input, find) }, icon('mic')));
-  return { view: [head(target.title, target.back), h('div', { class: 'body' }, form, list, h('p', { class: 'sub', style: 'padding:12px 0 24px' }, target.note))], after: () => { start(); if (getKey()) input.focus(); } };
+  return { view: [head(target.title, target.back), h('div', { class: 'body' }, form, list, h('p', { class: 'sub', style: 'padding:12px 0 24px' }, target.note))], after: () => {
+    if (target.text && getKey()) {
+      input.value = target.text;
+      return find();
+    }
+    start();
+    if (getKey()) input.focus();
+  } };
 };
 function listen(input, done) {
   const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -540,9 +557,40 @@ views.toll = () => {
     h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
 };
 
+let settingUp = false; // 차고지를 정한 뒤 오늘 화면으로 갈지
+function findGarage() {
+  target = { title: '차고지 찾기', back: 'garage', text: state.garageText, note: '끝나고 돌아갈 곳으로 저장해요.', set: (place) => { state.garage = place; state.garageText = ''; draft = null; persist(); } };
+  go('search');
+}
+views.garage = () => {
+  const { garage } = state;
+  const done = () => { const to = settingUp ? 'home' : 'settings'; settingUp = false; go(to); };
+  return { view: [head('차고지', settingUp ? null : 'settings'), h('div', { class: 'body' },
+    section('기본 차고지', '운행이 끝나고 돌아갈 곳이에요. 설정에서 언제든 바꿀 수 있어요.', garage
+      ? h('div', { class: 'stop' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 'b', style: 'font-size:18px' }, garage.name), h('div', { class: 'sub' }, garage.addr)), link('변경', findGarage)))
+      : h('button', { type: 'button', class: 'slot', onclick: findGarage }, h('span', { class: 'grow' }, state.garageText && getKey() ? `${state.garageText} 찾기` : '차고지를 찾으세요'), icon('search'))),
+    garage && h('div', { style: 'text-align:right;padding-top:8px' }, link('차고지 지우기', async () => {
+      if (!await ask('차고지를 지울까요?', '복귀 경로를 쓰려면 다시 등록해야 해요.', '지우기')) return;
+      state.garage = null;
+      returning = false;
+      draft = null;
+      persist();
+      render();
+    })),
+    h('div', { class: 'foot' }, garage ? btn(settingUp ? '시작하기' : '확인', 'main', done) : btn(settingUp ? '나중에 등록하기' : '설정으로', '', done)))] };
+};
+
 views.key = () => {
   const input = h('input', { class: 'field', id: 'app-key', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: getKey() });
-  const finish = () => { const first = !state.setup; state.setup = true; persist(); draft = null; go(first ? 'home' : 'settings'); };
+  const finish = () => {
+    const first = !state.setup;
+    state.setup = true;
+    persist();
+    draft = null;
+    // 처음이거나, 키를 넣었는데 차고지가 없거나 연습용이면 이어서 차고지를 정한다.
+    settingUp = first || (Boolean(getKey()) && (!state.garage || state.garage.addr === PRACTICE_ADDR));
+    go(settingUp ? 'garage' : 'settings');
+  };
   return { view: [head('TMAP 키', state.setup ? 'settings' : 'toll'), h('div', { class: 'body' },
     section('TMAP 이용 키', '실제 주소를 찾고 도로로 계산하려면 필요해요. 이 휴대폰에만 저장하고 TMAP에만 보내요.', h('label', { class: 'name', for: 'app-key' }, 'appKey'), input),
     h('p', { class: 'note' }, '키는 ', h('a', { href: 'https://openapi.sk.com/', target: '_blank', rel: 'noopener' }, 'SK open API'), '에서 무료로 받을 수 있어요.'),
@@ -570,7 +618,7 @@ views.settings = () => {
     line('내 차', spec, () => go('car')),
     line('통행료', `${state.toll.business ? '영업용' : '자가용'}, 하이패스 ${state.toll.pass ? '있음' : '없음'}, 추천 기준 ${state.toll.limit}분`, () => go('toll')),
     line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
-    line('차고지', state.garage?.name ?? '정하지 않음', () => { target = { title: '차고지 찾기', back: 'settings', note: '끝나고 돌아갈 곳으로 저장해요.', set: (place) => { state.garage = place; persist(); } }; go('search'); }),
+    line('차고지', state.garage?.name ?? '정하지 않음', () => { settingUp = false; go('garage'); }),
     line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
     section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
     section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
