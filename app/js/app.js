@@ -33,6 +33,8 @@ let run = 0;
 
 const go = (name) => (location.hash === `#${name}` ? render() : (location.hash = name));
 // 개인용 시작 링크(#garage=주소). 공개된 코드에 주소를 적지 않고, 찾을 글자만 휴대폰에 넘겨준다.
+// 네이버나 카카오톡 같은 앱 안의 브라우저
+const insideApp = /NAVER\(inapp|KAKAOTALK|; wv\)/i.test(navigator.userAgent);
 function readGarageLink() {
   if (!location.hash.startsWith('#garage=')) return;
   try {
@@ -102,6 +104,8 @@ views.home = () => {
         persist();
         render();
       })),
+      insideApp && h('p', { class: 'note' }, '다른 앱 안에서 열려 있어 위치를 자꾸 물을 수 있어요. 크롬에서 열면 한 번만 허용하면 돼요. ',
+        /Android/i.test(navigator.userAgent) && h('a', { href: `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end` }, '크롬에서 열기')),
       !getKey() && h('p', { class: 'note' }, '연습 중이에요. 설정에서 TMAP 키를 넣으면 실제 주소와 도로로 계산해요.'),
       isToday && h('div', { class: 'foot' },
         running && btn('운행 이어가기', 'go', () => go('drive')),

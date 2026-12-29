@@ -25,11 +25,25 @@ export function currentPosition() {
 
 export class NeedStart extends Error {}
 
+// 위치를 '항상 허용'으로 기억하지 않는 브라우저는 찾을 때마다 다시 묻는다. 그때는 5분 안에 받은 위치를 다시 쓴다.
+let lastSpot = null;
+const REUSE = 5 * 60000;
+async function alwaysAllowed() {
+  try {
+    return (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
 async function findStart() {
   if (manualStart) return manualStart;
   if (!getKey()) return PRACTICE_START;
+  if (lastSpot && Date.now() - lastSpot.at < REUSE && !await alwaysAllowed()) return lastSpot.place;
   try {
-    return await currentPosition();
+    const place = await currentPosition();
+    lastSpot = { place, at: Date.now() };
+    return place;
   } catch {
     throw new NeedStart('현재 위치를 알 수 없어요.');
   }
