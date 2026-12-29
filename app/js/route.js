@@ -1,5 +1,5 @@
 // 남은 장소를 모아 순서를 정하고 두 가지 길을 비교한다.
-import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs, sortByDistance } from './plan.js';
+import { arrivals, buildConstraints, chainOrder, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs } from './plan.js';
 import { PRACTICE_START } from './places.js';
 import { solveRoute } from './solver.js';
 import { getKey, ordersOn, state, vehicleSpec } from './store.js';
@@ -74,8 +74,8 @@ export async function findOrders(day, returning) {
     endCost: end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null,
   });
   if (!solved) throw new Error('맨 먼저와 맨 나중 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
-  const away = distance[garage ? n + 1 : 0].slice(1, n + 1);
-  const orders = { best: solved.order, near: sortByDistance(constraints, away, 'near'), far: sortByDistance(constraints, away, 'far') };
+  const chain = (mode) => chainOrder(stops, constraints, distance, garage ? n + 1 : 0, mode);
+  const orders = { best: solved.order, near: chain('near'), far: chain('far') };
   return { day, stops, start, end, garage, matrix, roughOrder, orders };
 }
 

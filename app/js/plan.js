@@ -56,26 +56,31 @@ export function chooseRoute(free, toll, limitMinutes) {
   return { pick: saved > 0 && (saved >= limitMinutes || toll.fare <= free.fare) ? 'toll' : 'free', saved };
 }
 
-// 기준 장소(차고지)에서 잰 거리로 줄을 세운 순서. away[i]는 기준에서 i번 장소까지의 거리다.
+// 첫 배송은 차고지에서 가장 가까운 곳(near)이나 가장 먼 곳(far)으로 정하고, 그다음부터는 직전 장소에서 가장 가까운 곳으로 잇는다.
+// distance의 0번은 출발지, k번 장소는 k+1이고 garage는 차고지의 번호다.
 // after는 buildConstraints의 결과이고, 서로 맞물린 조건이 없다고 확인된 뒤에 쓴다.
-// - near: 지금 갈 수 있는 곳 가운데 가장 가까운 곳을 차례로 고른다.
-// - far: 가장 먼 곳을 고르고, 먼저 들러야 할 픽업이 남았으면 거기부터 간다.
-export function sortByDistance(after, away, mode) {
-  const left = new Set(away.keys());
+export function chainOrder(list, after, distance, garage, mode) {
+  const left = new Set(list.keys());
   const order = [];
-  const waiting = (i) => after[i].filter((j) => left.has(j));
-  const farthest = (list) => list.reduce((a, b) => (away[b] > away[a] ? b : a));
-  while (left.size) {
-    let next;
-    if (mode === 'near') {
-      next = [...left].filter((i) => !waiting(i).length).reduce((a, b) => (away[b] < away[a] ? b : a));
-    } else {
-      next = farthest([...left]);
-      while (waiting(next).length) next = farthest(waiting(next));
-    }
+  let here = 0;
+  const visitNearest = (candidates) => {
+    const open = candidates.filter((i) => after[i].every((j) => !left.has(j)));
+    const next = open.reduce((a, b) => (distance[here][b + 1] < distance[here][a + 1] ? b : a));
     left.delete(next);
     order.push(next);
+    here = next + 1;
+  };
+  // 다른 배송을 기다리지 않는 배송 가운데 첫 배송을 고른다.
+  const firsts = [...left].filter((i) => list[i].kind === 'D' && after[i].every((j) => list[j].kind === 'P'));
+  if (firsts.length) {
+    const away = (i) => distance[garage][i + 1] * (mode === 'near' ? 1 : -1);
+    const target = firsts.reduce((a, b) => (away(b) < away(a) ? b : a));
+    // 그 배송에 필요한 픽업부터 들른다.
+    const needed = new Set([target]);
+    for (const i of needed) after[i].forEach((j) => needed.add(j));
+    while (left.has(target)) visitNearest([...needed].filter((i) => left.has(i)));
   }
+  while (left.size) visitNearest([...left]);
   return order;
 }
 
