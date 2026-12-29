@@ -221,10 +221,10 @@ views.search = () => {
   if (!target) return views.home();
   const list = h('div', { 'aria-live': 'polite' });
   const input = h('input', { class: 'field', type: 'search', enterkeyhint: 'search', 'aria-label': '주소나 상호', placeholder: '주소나 상호', autocomplete: 'off' });
-  const choose = (place) => { target.set({ name: place.name, addr: place.addr, lat: place.lat, lon: place.lon }); go(target.back); };
+  const choose = (place) => { target.set({ name: place.shops?.length === 1 ? `${place.name} (${place.shops[0]})` : place.name, addr: place.addr, lat: place.lat, lon: place.lon }); go(target.back); };
   const show = (places, title) => list.replaceChildren(
     title ? h('div', { class: 'sub', style: 'padding-bottom:8px' }, title) : '',
-    ...places.map((p) => h('button', { type: 'button', class: 'item', style: 'min-height:70px', onclick: () => choose(p) }, h('span', null, h('b', null, p.name), h('small', null, p.addr)))));
+    ...places.map((p) => h('button', { type: 'button', class: 'item', style: 'min-height:70px', onclick: () => choose(p) }, h('span', null, h('b', null, p.name), p.shops?.length ? h('span', { class: 'shops' }, p.shops.slice(0, 3).join(', ') + (p.shops.length > 3 ? ` 외 ${p.shops.length - 3}곳` : '')) : '', h('small', null, p.addr)))));
   const recent = () => {
     const seen = new Map();
     for (const o of [...state.orders].reverse()) for (const s of o.stops) if (!seen.has(s.place.name + s.place.addr)) seen.set(s.place.name + s.place.addr, s.place);
@@ -672,7 +672,8 @@ async function registerGarage(id) {
   }
   if (id !== run || state.garageText !== text) return;
   if (place?.name !== text) return toast('주소를 바로 찾지 못했어요. 눌러서 골라 주세요.');
-  Object.assign(state, { garage: place, garageText: '' });
+  const { name, addr, lat, lon } = place;
+  Object.assign(state, { garage: { name, addr, lat, lon }, garageText: '' });
   ending = 'garage';
   draft = null;
   persist();

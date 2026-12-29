@@ -1,4 +1,6 @@
 // TMAP 연결. 이용 키는 이 휴대폰에서 TMAP 서버로만 보낸다.
+import { haversine } from './plan.js';
+
 const BASE = 'https://apis.openapi.sk.com/tmap';
 
 export class TmapError extends Error {
@@ -30,6 +32,31 @@ async function call(key, path, { query = {}, body } = {}) {
   throw new TmapError(`TMAP에서 오류가 났어요 (${response.status}).`, response.status);
 }
 
+// 같은 주소인지 가릴 때 쓰는 이름표: 도로명이나 동 + 번호. '광주'와 '광주광역시'처럼 앞부분이 달라도 같게 본다.
+const tag = (street, no) => (street && no ? `${street}${no}`.replace(/\s|-0$/g, '') : null);
+const tail = (text) => { const parts = (text ?? '').trim().split(/\s+/); return tag(parts.at(-2), parts.at(-1)); };
+
+const flat = (text) => text.replace(/\s/g, '');
+
+// 주소 검색과 장소 검색에 함께 나온 같은 곳을 하나로 합친다. 주소 한 줄에는 그곳의 상호를 모아 shops로 붙인다.
+// 상호로 찾을 때는 한 건물의 다른 가게를 따로 남긴다.
+export function mergeSame(places) {
+  const kept = [];
+  for (const p of places) {
+    const same = kept.find((k) => (k.exact || k.name === p.name) && haversine(k, p) < 300 && k.tags.some((t) => p.tags.includes(t)));
+    if (!same) {
+      kept.push({ ...p, shops: [...(p.shops ?? [])] });
+      continue;
+    }
+    if (!same.exact) continue;
+    for (const name of p.exact ? p.shops : [p.name]) {
+      const isAddress = flat(name) === flat(same.name) || [...same.tags, ...p.tags].some((t) => flat(name).endsWith(t));
+      if (name && !isAddress && !same.shops.includes(name)) same.shops.push(name);
+    }
+  }
+  return kept.map(({ name, addr, lat, lon, shops }) => ({ name, addr, lat, lon, shops }));
+}
+
 const number = (v) => (Number(v) > 0 ? Number(v) : null);
 
 function poiAddress(p) {
@@ -46,6 +73,7 @@ async function searchPois(key, text) {
     addr: poiAddress(p),
     lat: number(p.frontLat) ?? number(p.noorLat),
     lon: number(p.frontLon) ?? number(p.noorLon),
+    tags: [tail(p.newAddressList?.newAddress?.[0]?.fullAddressRoad), tag(p.detailAddrName || p.lowerAddrName, [p.firstNo, p.secondNo].filter((v) => v && v !== '0').join('-'))].filter(Boolean),
   }));
 }
 
@@ -53,9 +81,12 @@ async function searchAddress(key, text) {
   const data = await call(key, 'geo/fullAddrGeo', { query: { fullAddr: text, coordType: 'WGS84GEO' } });
   return (data?.coordinateInfo?.coordinate ?? []).slice(0, 3).map((c) => ({
     name: text,
-    addr: [c.city_do, c.gu_gun, c.newRoadName || c.legalDong, c.newBuildingIndex || c.bunji].filter(Boolean).join(' '),
+    addr: [c.city_do, c.gu_gun, c.eup_myun, c.newRoadName || c.legalDong, c.newBuildingIndex || c.bunji].filter(Boolean).join(' '),
     lat: number(c.newLat) ?? number(c.lat),
     lon: number(c.newLon) ?? number(c.lon),
+    tags: [tag(c.newRoadName, c.newBuildingIndex), tag(c.ri || c.legalDong, c.bunji)].filter(Boolean),
+    shops: [c.newBuildingName || c.buildingName].filter(Boolean),
+    exact: true,
   }));
 }
 
@@ -68,7 +99,7 @@ export async function searchPlaces(key, text) {
   // 주소를 못 찾으면 400을 주기도 하므로, 결과가 하나도 없을 때만 장소 검색의 오류를 알린다.
   const poi = results.at(-1);
   if (!found.length && poi.status === 'rejected') throw poi.reason;
-  return found;
+  return mergeSame(found);
 }
 
 // 모든 장소 사이의 이동 시간(초)과 거리(m). 못 구한 칸은 null이다.

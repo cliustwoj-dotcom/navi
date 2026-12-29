@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip } from '../app/js/plan.js';
 import { solveRoute } from '../app/js/solver.js';
-import { tmapLink } from '../app/js/tmap.js';
+import { searchPlaces, tmapLink } from '../app/js/tmap.js';
 
 const stop = (orderId, kind, pos = null) => ({ orderId, kind, pos });
 const flat = (n) => Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (__, j) => (i === j ? 0 : 1 + ((i * 7 + j * 3) % 5))));
@@ -98,4 +98,25 @@ test('TMAP 주소는 기기에 맞게 만든다', () => {
   const place = { name: '강남역 & 1번', lat: 37.4979, lon: 127.0276 };
   assert.match(tmapLink(place, 'iPhone'), /^tmap:\/\/route\?goalname=%EA%B0%95%EB%82%A8%EC%97%AD%20%26%201/);
   assert.match(tmapLink(place, 'Android 15'), /^intent:.*package=com\.skt\.tmap\.ku;end$/);
+});
+
+test('주소와 장소 검색에 함께 나온 같은 주소는 하나만 보인다', async () => {
+  const road = (name, fullAddressRoad, lat, no = '1') => ({ name, frontLat: String(lat), frontLon: '126.9', upperAddrName: '광주', middleAddrName: '북구', lowerAddrName: '가동', firstNo: no, secondNo: '2', newAddressList: { newAddress: [{ fullAddressRoad }] } });
+  let coordinate = [{ city_do: '광주광역시', gu_gun: '북구', legalDong: '가동', bunji: '1-2', newRoadName: '나무7길', newBuildingIndex: '19', newLat: '35.17', newLon: '126.9' }];
+  const poi = [road('빌라', '광주 북구 나무7길 19', 35.1701), road('빌라', '광주 북구 나무7길 19', 35.1702), road('가게', '광주 북구 나무7길 19', 35.1701), road('옆집', '광주 북구 나무7길 21', 35.1702, '3'), road('먼 곳', '서울 강남구 나무7길 19', 37.5)];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => (url.includes('fullAddrGeo') ? { coordinateInfo: { coordinate } } : { searchPoiInfo: { pois: { poi } } }) });
+  try {
+    const names = async (text) => (await searchPlaces('k', text)).map((p) => p.name);
+    assert.deepEqual(await names('나무7길19'), ['나무7길19', '옆집', '먼 곳']);
+    assert.deepEqual((await searchPlaces('k', '나무7길19'))[0].shops, ['빌라', '가게']);
+    poi.unshift(road('광주 북구 나무7길 19', '광주 북구 나무7길 19', 35.17));
+    assert.deepEqual((await searchPlaces('k', '나무7길19'))[0].shops, ['빌라', '가게']);
+    poi.shift();
+    coordinate = [...coordinate, { ...coordinate[0], newLat: '35.17001' }];
+    assert.deepEqual(await names('나무7길19'), ['나무7길19', '옆집', '먼 곳']);
+    assert.deepEqual(await names('가게'), ['빌라', '가게', '옆집', '먼 곳']);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
