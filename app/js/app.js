@@ -652,7 +652,7 @@ views.car = () => {
 };
 const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];
 function askHeight() {
-  openSheet(h('h2', null, '짐을 포함한 높이'), cmField('load-height', '바닥에서 맨 위까지 (cm)', state.vehicle.loadHeight),
+  openSheet(h('h2', null, '짐을 포함한 높이'), cmField('load-height', '땅에서 짐 맨 위까지 (cm)', state.vehicle.loadHeight),
     btn('확인', 'main', () => {
       const typed = Number(document.getElementById('load-height').value);
       const cm = typed < 10 ? typed * 100 : typed; // 2.5처럼 미터로 넣은 값도 받는다
