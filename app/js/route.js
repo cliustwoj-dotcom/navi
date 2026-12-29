@@ -38,26 +38,27 @@ async function findStart() {
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 // 이동 시간표를 받고 추천순을 정한다. 가까운순과 먼 거리순은 orderFor로 나중에 푼다. 도로별 비교는 compareRoutes가 한다.
-export async function findOrders(day, returning) {
+// end는 마지막에 도착할 곳이고, 없으면 마지막 배송에서 끝난다.
+export async function findOrders(day, end) {
   const stops = pendingOf(day);
   if (!stops.length) throw new Error('들를 곳이 없어요.');
   if (stops.length > MAX_STOPS) throw new Error(`한 번에 ${MAX_STOPS}곳까지 계산할 수 있어요. 지금은 ${stops.length}곳이에요.`);
   const start = await findStart();
   const { garage } = state;
-  const end = returning ? garage : null;
-  // 복귀하지 않아도 차고지를 넣는다. 가까운순과 먼 거리순의 기준이다.
-  const points = [start, ...stops.map((s) => s.place), ...(garage ? [garage] : [])];
+  // 도착지는 장소들 바로 뒤에 둔다. 차고지는 도착지가 아니어도 넣는다. 가까운순과 먼 거리순의 기준이다.
+  const last = [end, garage].filter((p, i, list) => p && list.indexOf(p) === i);
+  const points = [start, ...stops.map((s) => s.place), ...last];
   const key = getKey();
   const rough = roughMatrix(points);
   let matrix = rough;
-  let distance = points.map((a) => points.map((b) => haversine(a, b)));
+  const straight = points.map((a) => points.map((b) => haversine(a, b) * ROUGH_DETOUR));
+  let distance = straight;
   let roughOrder = true;
   if (key) {
     try {
       const road = await roadMatrix(key, points);
       matrix = road.time.map((row, i) => row.map((v, j) => v ?? rough[i][j]));
-      const straight = distance;
-      distance = road.distance.map((row, i) => row.map((v, j) => v ?? straight[i][j] * ROUGH_DETOUR));
+      distance = road.distance.map((row, i) => row.map((v, j) => v ?? straight[i][j]));
       roughOrder = false;
     } catch (error) {
       // 키나 인터넷 문제는 뒤의 계산도 안 되므로 바로 알린다.
@@ -68,7 +69,7 @@ export async function findOrders(day, returning) {
   const now = Date.now();
   const n = stops.length;
   const constraints = buildConstraints(stops);
-  const away = distance[garage ? n + 1 : 0].slice(1, n + 1);
+  const away = distance[garage ? n + 1 + last.indexOf(garage) : 0].slice(1, n + 1);
   const cost = matrix.slice(0, n + 1).map((row) => row.slice(0, n + 1));
   const endCost = end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null;
   // 셋 다 전체 이동 시간이 가장 짧은 순서를 찾는다. near와 far는 첫 배송만 정해 놓고 푼다.
@@ -78,7 +79,13 @@ export async function findOrders(day, returning) {
     if (!solved) throw new Error('첫 번째와 마지막 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
     return solved.order;
   };
-  return { day, stops, start, end, garage, matrix, roughOrder, orderFor, orders: { best: orderFor('best') } };
+  // 그 주문의 픽업에서 배송 장소까지 바로 갈 때의 거리(m). 이미 픽업한 주문은 직선거리로 어림한다.
+  const fromPickup = stops.map((s, i) => {
+    if (s.kind === 'P') return null;
+    const at = stops.findIndex((p) => p.kind === 'P' && p.orderId === s.orderId);
+    return at >= 0 ? distance[at + 1][i + 1] : haversine(s.order.stops[0].place, s.place) * ROUGH_DETOUR;
+  });
+  return { day, stops, start, end, garage, fromPickup, matrix, roughOrder, orderFor, orders: { best: orderFor('best') } };
 }
 
 function roughRoute(points, legs) {
@@ -115,7 +122,8 @@ export async function compareRoutes(base, sequence) {
 export function schedule(draft, option, from = Date.now()) {
   const legs = scaleLegs(draft.legs, draft.routes[option].time);
   const times = arrivals(legs, from);
-  return draft.sequence.map((i, k) => ({ stop: draft.base.stops[i], arrival: times[k], late: lateMinutes(draft.base.stops[i].due, times[k]) }));
+  const rows = draft.sequence.map((i, k) => ({ stop: draft.base.stops[i], fromPickup: draft.base.fromPickup[i], arrival: times[k], late: lateMinutes(draft.base.stops[i].due, times[k]) }));
+  return { rows, finish: draft.base.end && { place: draft.base.end, arrival: times.at(-1) } };
 }
 
 // 확정한 경로를 저장할 모양으로 바꾼다.
@@ -135,4 +143,10 @@ export function remaining() {
   const all = new Map(stopsOf(plan.day).map((s) => [s.id, s]));
   const times = arrivals(plan.legs, plan.anchor);
   return plan.stops.map((id, i) => ({ stop: all.get(id), arrival: times[i], late: lateMinutes(all.get(id)?.due, times[i]) })).filter((r) => r.stop);
+}
+
+// 진행 중인 경로의 최종 도착지와 도착 예정 시간
+export function finish() {
+  const { plan } = state;
+  return plan?.end ? { place: plan.end, arrival: arrivals(plan.legs, plan.anchor).at(-1) } : null;
 }

@@ -60,25 +60,50 @@ export function ask(title, detail, yes, no = '취소') {
 
 // ---- 지도 ----
 let map;
+let bigMap;
 export function dropMap() {
   map?.remove();
   map = null;
 }
-// pins: [{ lat, lon, label, kind: 'P'|'D'|'me', off }]
-export function drawMap(box, pins, line) {
-  dropMap();
+// pins: [{ lat, lon, name, label, kind: 'P'|'D'|'me'|'end', off }]
+function makeMap(box, pins, line, big) {
   const L = window.L;
-  if (!L) return;
-  map = L.map(box, { zoomControl: false, attributionControl: true });
-  map.attributionControl.setPrefix(false);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-  if (line?.length > 1) L.polyline(line, { color: '#14181f', weight: 5, opacity: 0.85 }).addTo(map);
+  const m = L.map(box, { zoomControl: big, ...(big ? {} : { dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }) });
+  m.attributionControl.setPrefix(false);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+  if (line?.length > 1) L.polyline(line, { color: '#14181f', weight: 5, opacity: 0.85, interactive: false }).addTo(m);
   for (const p of pins) {
     const size = p.kind === 'me' ? 18 : 28;
     const dot = h('div', { class: `pin ${p.kind}${p.off ? ' off' : ''}`, style: `width:${size}px;height:${size}px` }, p.label ? String(p.label) : '');
-    L.marker([p.lat, p.lon], { icon: L.divIcon({ html: dot, className: '', iconSize: [size, size] }), title: p.name ?? '', keyboard: false }).addTo(map);
+    const marker = L.marker([p.lat, p.lon], { icon: L.divIcon({ html: dot, className: '', iconSize: [size, size] }), interactive: big, keyboard: big, alt: p.name ?? '' }).addTo(m);
+    if (big && p.name) marker.bindPopup(h('b', null, p.name));
   }
   const points = [...pins.map((p) => [p.lat, p.lon]), ...(line ?? [])];
-  if (points.length) map.fitBounds(points, { padding: [28, 28], maxZoom: 15 });
-  else map.setView([37.5665, 126.978], 11);
+  if (points.length) m.fitBounds(points, { padding: big ? [40, 40] : [28, 28], maxZoom: 15 });
+  else m.setView([37.5665, 126.978], 11);
+  return m;
+}
+
+const bigBox = document.getElementById('bigmap');
+bigBox.addEventListener('close', () => {
+  bigMap?.remove();
+  bigMap = null;
+});
+export const closeBigMap = () => bigBox.close();
+function openBigMap(pins, line) {
+  const box = h('div', { class: 'map' });
+  bigBox.replaceChildren(box, h('button', { type: 'button', class: 'btn main', onclick: closeBigMap }, '지도 닫기'));
+  bigBox.showModal();
+  bigMap = makeMap(box, pins, line, true);
+}
+
+// 화면 속 작은 지도. 누르면 크게 열린다.
+export function drawMap(box, pins, line) {
+  dropMap();
+  if (!window.L) return;
+  map = makeMap(box, pins, line, false);
+  const open = () => openBigMap(pins, line);
+  box.append(h('span', { class: 'zoom', 'aria-hidden': 'true' }, '크게 보기'));
+  box.addEventListener('click', (e) => { if (!e.target.closest('a')) open(); });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
 }

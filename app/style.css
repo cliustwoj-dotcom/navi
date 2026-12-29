@@ -57,7 +57,7 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .week .on { background: var(--ink); color: #fff; }
 .map { flex: none; z-index: 0; background: #e9edf2; font: inherit; }
 .pin { display: flex; align-items: center; justify-content: center; border: 2.5px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px #0006; color: #fff; font-size: 14px; font-weight: 700; }
-.pin.P { background: var(--pick); color: #fff; } .pin.D { background: var(--drop); color: #fff; } .pin.me { background: var(--ink); } .pin.off { background: #68717e; }
+.pin.P { background: var(--pick); color: #fff; } .pin.D { background: var(--drop); color: #fff; } .pin.me { background: var(--ink); } .pin.end { background: var(--ink); } .pin.off { background: #68717e; }
 
 .item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 0; border: 0; border-top: 1px solid var(--line); background: none; font-size: 17px; text-align: left; }
 .item .no { flex: none; width: 24px; font-weight: 700; }
@@ -97,6 +97,13 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .photos button { padding: 0; border: 0; background: none; }
 .photos img { display: block; width: 76px; height: 76px; border-radius: 8px; object-fit: cover; }
 
+.map { cursor: pointer; }
+.zoom { position: absolute; left: 10px; bottom: 10px; z-index: 450; padding: 6px 12px; border-radius: 18px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; }
+.trip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 0 20px 14px; }
+#bigmap { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; }
+#bigmap[open] { display: flex; flex-direction: column; }
+#bigmap .map { flex: 1; cursor: grab; }
+#bigmap .btn { flex: none; width: calc(100% - 40px); max-width: 440px; margin: 14px auto calc(16px + env(safe-area-inset-bottom)); }
 #toast { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); pointer-events: none; z-index: 1000; width: max-content; max-width: min(440px, calc(100% - 32px)); padding: 12px 16px; border-radius: 12px; background: var(--ink); color: #fff; transform: translateX(-50%); }
 #toast:empty { display: none; }
 #sheet { width: min(440px, calc(100% - 32px)); padding: 20px; border: 0; border-radius: 16px; color: var(--ink); }
