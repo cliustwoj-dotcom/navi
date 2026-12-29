@@ -44,10 +44,7 @@ export async function findOrders(day, end) {
   if (!stops.length) throw new Error('들를 곳이 없어요.');
   if (stops.length > MAX_STOPS) throw new Error(`한 번에 ${MAX_STOPS}곳까지 계산할 수 있어요. 지금은 ${stops.length}곳이에요.`);
   const start = await findStart();
-  const { garage } = state;
-  // 도착지는 장소들 바로 뒤에 둔다. 차고지는 도착지가 아니어도 넣는다. 먼 거리순의 기준이다.
-  const last = [end, garage].filter((p, i, list) => p && list.indexOf(p) === i);
-  const points = [start, ...stops.map((s) => s.place), ...last];
+  const points = [start, ...stops.map((s) => s.place), ...(end ? [end] : [])];
   const key = getKey();
   const rough = roughMatrix(points);
   let matrix = rough;
@@ -69,8 +66,8 @@ export async function findOrders(day, end) {
   const now = Date.now();
   const n = stops.length;
   const constraints = buildConstraints(stops);
-  // 첫 배송을 고르는 거리: 가까운순은 출발지에서, 먼 거리순은 차고지에서 잰다.
-  const farBase = garage ? n + 1 + last.indexOf(garage) : 0;
+  // 첫 배송을 고르는 거리: 가까운순은 출발지에서, 먼 거리순은 도착지에서 잰다. 도착지가 없으면 출발지에서 잰다.
+  const farBase = end ? n + 1 : 0;
   const away = (mode) => distance[mode === 'near' ? 0 : farBase].slice(1, n + 1);
   const cost = matrix.slice(0, n + 1).map((row) => row.slice(0, n + 1));
   const endCost = end ? stops.map((_, i) => matrix[i + 1][n + 1]) : null;
@@ -87,7 +84,7 @@ export async function findOrders(day, end) {
     const at = stops.findIndex((p) => p.kind === 'P' && p.orderId === s.orderId);
     return at >= 0 ? distance[at + 1][i + 1] : haversine(s.order.stops[0].place, s.place) * ROUGH_DETOUR;
   });
-  return { day, stops, start, end, garage, fromPickup, matrix, roughOrder, orderFor, orders: { best: orderFor('best') } };
+  return { day, stops, start, end, fromPickup, matrix, roughOrder, orderFor, orders: { best: orderFor('best') } };
 }
 
 function roughRoute(points, legs) {
