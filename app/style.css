@@ -116,3 +116,5 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
 .steps { margin: 0; padding-left: 1.4em; line-height: 1.6; }
 .item .shops { display: block; padding: 2px 0; font-size: 16px; }
+.install[hidden] { display: none; }
+.install .btn { width: 100%; }

@@ -35,6 +35,25 @@ const go = (name) => (location.hash === `#${name}` ? render() : (location.hash =
 // 개인용 시작 링크(#garage=주소). 공개된 코드에 주소를 적지 않고, 찾을 글자만 휴대폰에 넘겨준다.
 // 네이버나 카카오톡 같은 앱 안의 브라우저
 const insideApp = /NAVER\(inapp|KAKAOTALK|; wv\)/i.test(navigator.userAgent);
+// 홈 화면에 추가. 브라우저가 준비됐다고 알려 줄 때만 버튼 한 번으로 할 수 있고, 마지막 확인은 브라우저가 직접 묻는다.
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const canInstall = () => Boolean(document.querySelector('link[rel="manifest"]')) && !insideApp && !installed();
+let installer = null;
+const installSlot = h('div', { class: 'install' });
+function showInstall() {
+  installSlot.hidden = !installer || !canInstall();
+  installSlot.replaceChildren(...(installSlot.hidden ? [] : [btn('홈 화면에 추가', '', install)]));
+}
+async function install() {
+  if (!installer) return toast('브라우저 메뉴(⋮)에서 "홈 화면에 추가"를 눌러 주세요.');
+  const mine = installer;
+  installer = null;
+  mine.prompt();
+  await mine.userChoice.catch(() => {});
+  showInstall();
+}
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; showInstall(); });
+addEventListener('appinstalled', () => { installer = null; showInstall(); toast('홈 화면에 추가했어요.'); });
 function readGarageLink() {
   if (!location.hash.startsWith('#garage=')) return;
   try {
@@ -106,6 +125,7 @@ views.home = () => {
       })),
       insideApp && h('p', { class: 'note' }, '다른 앱 안에서 열려 있어 위치를 자꾸 물을 수 있어요. 크롬에서 열면 한 번만 허용하면 돼요. ',
         /Android/i.test(navigator.userAgent) && h('a', { href: `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end` }, '크롬에서 열기')),
+      installSlot,
       !getKey() && h('p', { class: 'note' }, '연습 중이에요. 설정에서 TMAP 키를 넣으면 실제 주소와 도로로 계산해요.'),
       isToday && h('div', { class: 'foot' },
         running && btn('운행 이어가기', 'go', () => go('drive')),
@@ -758,6 +778,7 @@ views.settings = () => {
     line('통행료', `${state.toll.business ? '영업용' : '자가용'}, 하이패스 ${state.toll.pass ? '있음' : '없음'}, 추천 기준 ${state.toll.limit}분`, () => go('toll')),
     line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
     line('차고지', state.garage?.name ?? '정하지 않음', () => { settingUp = false; go('garage'); }),
+    canInstall() && line('홈 화면에 추가', '앱처럼 아이콘으로 열기', install),
     line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
     section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
     section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
@@ -812,4 +833,5 @@ setInterval(() => {
 addEventListener('hashchange', () => { closeBigMap(); render(); });
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+showInstall();
 render();
