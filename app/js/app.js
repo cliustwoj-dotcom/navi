@@ -652,13 +652,14 @@ const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, la
 function askHeight() {
   openSheet(h('h2', null, '짐을 포함한 높이'), cmField('load-height', '바닥에서 맨 위까지 (cm)', state.vehicle.loadHeight),
     btn('확인', 'main', () => {
-      const cm = Number(document.getElementById('load-height').value);
+      const typed = Number(document.getElementById('load-height').value);
+      const cm = typed < 10 ? typed * 100 : typed; // 2.5처럼 미터로 넣은 값도 받는다
       if (cm && (cm < 100 || cm > 450)) return toast('100에서 450 사이의 cm로 넣어 주세요.');
       state.vehicle.loadHeight = cm || null;
       persist();
       closeSheet();
       keepScroll();
-    }));
+    }), btn('취소', '', closeSheet));
 }
 function askCar() {
   const fields = [['height', '높이 (cm)', 100, 450], ['length', '길이 (cm)', 200, 2000], ['width', '폭 (cm)', 100, 300], ['weight', '차 무게 (kg)', 500, 40000], ['load', '최대 적재량 (kg)', 100, 40000]];

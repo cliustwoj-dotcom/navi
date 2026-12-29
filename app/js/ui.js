@@ -35,8 +35,11 @@ export const km = (meters) => `${(meters / 1000).toFixed(meters < 10000 ? 1 : 0)
 export const won = (v) => `${v.toLocaleString('ko-KR')}원`;
 
 let toastTimer;
+const toastBox = document.getElementById('toast');
 export function toast(text) {
-  const el = document.getElementById('toast');
+  const el = toastBox;
+  // 열린 창은 항상 맨 위에 그려지므로, 안내도 그 창 안에 넣어야 보인다.
+  (document.querySelector('dialog[open]') ?? document.body).append(el);
   el.textContent = text;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.textContent = ''), 4000);
@@ -44,9 +47,10 @@ export function toast(text) {
 
 const sheet = document.getElementById('sheet');
 export function openSheet(...content) {
-  sheet.replaceChildren(...content);
+  sheet.replaceChildren(...content.flat(Infinity).filter((c) => c != null && c !== false));
   sheet.showModal();
 }
+sheet.addEventListener('close', () => { if (sheet.contains(toastBox)) document.body.append(toastBox); });
 export const closeSheet = () => sheet.close();
 export function ask(title, detail, yes, no = '취소') {
   return new Promise((resolve) => {
