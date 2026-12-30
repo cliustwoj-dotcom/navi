@@ -1,4 +1,6 @@
 // 기록은 모두 이 기기에만 저장한다. 글자는 localStorage, 사진은 IndexedDB.
+import { fixName } from './plan.js';
+
 const KEY = 'navi.v1';
 const SECRET = 'navi.tmapKey';
 
@@ -29,12 +31,13 @@ const DEFAULTS = {
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 // 픽업에는 도착 시간, 맨 먼저, 맨 나중을 두지 않는다. 예전에 정해 둔 값이 순서를 바꾸지 않게 지운다.
+const withPlaces = (orders) => orders.map((o) => ({ ...o, stops: o.stops.map((s) => ({ ...s, place: fixName(s.place) })) }));
 const plainPickups = (orders) => (orders ?? []).map((o) => ({ ...o, stops: o.stops.map((s) => (s.kind === 'P' ? { ...s, deadline: null, pos: null } : s)) }));
 const merge = (saved) => ({
   ...clone(DEFAULTS), ...saved,
   vehicle: { model: saved?.vehicle?.model ?? DEFAULTS.vehicle.model, loads: saved?.vehicle?.loads ?? (saved?.vehicle?.loadDay ? { [saved.vehicle.loadDay]: saved.vehicle.loadHeight } : {}) },
   toll: { limit: saved?.toll?.limit ?? DEFAULTS.toll.limit },
-  orders: plainPickups(saved?.orders),
+  orders: withPlaces(plainPickups(saved?.orders)),
 });
 
 function load() {

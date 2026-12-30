@@ -89,3 +89,20 @@ export const ROUGH_DETOUR = 1.3;
 export function roughMatrix(points) {
   return points.map((a) => points.map((b) => (a === b ? 0 : (haversine(a, b) * ROUGH_DETOUR) / (25 / 3.6))));
 }
+
+// "전남 광양시 광양읍 회암길 21-15" → "광양읍 회암길 21-15". 읍, 면이 없으면 도로명이나 동과 번호만 남긴다.
+export function shortAddr(addr) {
+  const parts = addr.trim().split(/\s+/);
+  const town = parts.findIndex((p, i) => i > 0 && i < parts.length - 1 && /[읍면]$/.test(p));
+  return parts.slice(town > 0 ? town : -2).join(' ');
+}
+// 예전에는 찾을 때 친 글자가 장소 이름으로 저장됐다. 그런 이름을 찾은 주소로 바꾼다. 상호는 그대로 둔다.
+export function fixName(place) {
+  const found = place?.addr && /\d$/.test(place.addr.trim()) && shortAddr(place.addr);
+  if (!found) return place;
+  const [, typed, shop] = place.name.match(/^(.*?)( \([^()]*\))?$/);
+  const flat = (t) => t.replace(/\s/g, '');
+  const street = flat(found.split(' ').slice(-2).join(''));
+  const before = flat(typed).slice(0, -street.length);
+  return flat(typed).endsWith(street) && (!before || /[시도군구읍면동리주남북원산천울]$/.test(before)) ? { ...place, name: found + (shop ?? '') } : place;
+}

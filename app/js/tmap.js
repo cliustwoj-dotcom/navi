@@ -1,5 +1,5 @@
 // TMAP 연결. 이용 키는 이 휴대폰에서 TMAP 서버로만 보낸다.
-import { haversine } from './plan.js';
+import { haversine, shortAddr } from './plan.js';
 
 const BASE = 'https://apis.openapi.sk.com/tmap';
 
@@ -79,15 +79,24 @@ async function searchPois(key, text) {
 
 async function searchAddress(key, text) {
   const data = await call(key, 'geo/fullAddrGeo', { query: { fullAddr: text, coordType: 'WGS84GEO' } });
-  return (data?.coordinateInfo?.coordinate ?? []).slice(0, 3).map((c) => ({
-    name: text,
-    addr: [c.city_do, c.gu_gun, c.eup_myun, c.newRoadName || c.legalDong, c.newBuildingIndex || c.bunji].filter(Boolean).join(' '),
-    lat: number(c.newLat) ?? number(c.lat),
-    lon: number(c.newLon) ?? number(c.lon),
-    tags: [tag(c.newRoadName, c.newBuildingIndex), tag(c.ri || c.legalDong, c.bunji)].filter(Boolean),
-    shops: [c.newBuildingName || c.buildingName].filter(Boolean),
-    exact: true,
-  }));
+  // 이름은 친 글자가 아니라 찾은 주소로 적는다. 잘못 쳐도 바른 주소가 남는다. 지번으로 찾았으면 지번으로 적는다.
+  return (data?.coordinateInfo?.coordinate ?? []).slice(0, 3).map((c) => {
+    const area = [c.city_do, c.gu_gun, c.eup_myun];
+    const dong = [c.legalDong !== c.eup_myun && c.legalDong, c.ri].filter(Boolean);
+    const line = (...parts) => parts.flat().filter(Boolean).join(' ');
+    const lot = line(area, dong, c.bunji);
+    const road = c.newRoadName ? line(area, c.newRoadName, c.newBuildingIndex) : lot;
+    const byLot = dong.length && c.bunji && flat(text).endsWith(flat(`${dong.at(-1)}${c.bunji}`).replace(/-0$/, ''));
+    return {
+      name: byLot ? line(c.eup_myun, dong, c.bunji) : shortAddr(road),
+      addr: road,
+      lat: number(c.newLat) ?? number(c.lat),
+      lon: number(c.newLon) ?? number(c.lon),
+      tags: [tag(c.newRoadName, c.newBuildingIndex), tag(c.ri || c.legalDong, c.bunji)].filter(Boolean),
+      shops: [c.newBuildingName || c.buildingName].filter(Boolean),
+      exact: true,
+    };
+  });
 }
 
 // 상호와 주소를 함께 찾는다. 숫자가 들어 있으면 주소 검색 결과를 앞에 둔다.

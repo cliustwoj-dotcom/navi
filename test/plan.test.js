@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip } from '../app/js/plan.js';
+import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip, fixName } from '../app/js/plan.js';
 import { solveRoute } from '../app/js/solver.js';
 import { routeThrough, searchPlaces, tmapLink } from '../app/js/tmap.js';
 
@@ -129,13 +129,13 @@ test('주소와 장소 검색에 함께 나온 같은 주소는 하나만 보인
   globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => (url.includes('fullAddrGeo') ? { coordinateInfo: { coordinate } } : { searchPoiInfo: { pois: { poi } } }) });
   try {
     const names = async (text) => (await searchPlaces('k', text)).map((p) => p.name);
-    assert.deepEqual(await names('나무7길19'), ['나무7길19', '옆집', '먼 곳']);
+    assert.deepEqual(await names('나무7길19'), ['나무7길 19', '옆집', '먼 곳']);
     assert.deepEqual((await searchPlaces('k', '나무7길19'))[0].shops, ['빌라', '가게']);
     poi.unshift(road('광주 북구 나무7길 19', '광주 북구 나무7길 19', 35.17));
     assert.deepEqual((await searchPlaces('k', '나무7길19'))[0].shops, ['빌라', '가게']);
     poi.shift();
     coordinate = [...coordinate, { ...coordinate[0], newLat: '35.17001' }];
-    assert.deepEqual(await names('나무7길19'), ['나무7길19', '옆집', '먼 곳']);
+    assert.deepEqual(await names('나무7길19'), ['나무7길 19', '옆집', '먼 곳']);
     assert.deepEqual(await names('가게'), ['빌라', '가게', '옆집', '먼 곳']);
   } finally {
     globalThis.fetch = original;
@@ -162,4 +162,27 @@ test('차 크기와 짐 높이를 경로 요청에 보내고, 빼고 찾았으�
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('장소 이름은 친 글자가 아니라 찾은 주소로 남긴다', async () => {
+  const original = globalThis.fetch;
+  const coordinate = [{ city_do: '전남', gu_gun: '광양시', eup_myun: '옥곡면', legalDong: '', ri: '신금리', bunji: '1580-1', newRoadName: '신금로', newBuildingIndex: '12', newLat: '34.98', newLon: '127.7' }];
+  globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => (url.includes('fullAddrGeo') ? { coordinateInfo: { coordinate } } : null) });
+  try {
+    const [road] = await searchPlaces('k', '목곡면신금로12');
+    assert.deepEqual([road.name, road.addr], ['옥곡면 신금로 12', '전남 광양시 옥곡면 신금로 12']);
+    assert.equal((await searchPlaces('k', '신금리 1580-1'))[0].name, '옥곡면 신금리 1580-1');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('예전에 친 글자로 저장된 이름만 찾은 주소로 바꾼다', () => {
+  const name = (typed, addr) => fixName({ name: typed, addr }).name;
+  assert.equal(name('목곡면신금로12', '전남 광양시 옥곡면 신금로 12'), '옥곡면 신금로 12');
+  assert.equal(name('서평7길19 (가게)', '전남 광양시 광양읍 서평7길 19'), '광양읍 서평7길 19 (가게)');
+  assert.equal(name('눈소1길45', '광주 광산구 눈소1길 45'), '눈소1길 45');
+  assert.equal(name('대상 광주사업장', '광주 광산구 눈소1길 45'), '대상 광주사업장');
+  assert.equal(name('용산역', '연습용 장소'), '용산역');
+  assert.equal(fixName(null), null);
 });
