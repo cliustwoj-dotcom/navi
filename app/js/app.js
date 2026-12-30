@@ -647,11 +647,21 @@ views.car = () => {
   const v = state.vehicle;
   const model = MODELS.find((m) => m.id === v.model) ?? MODELS[0];
   const spec = vehicleSpec();
-  const choose = (drive, cab) => { v.model = (MODELS.find((m) => m.drive === drive && m.cab === cab) ?? MODELS.find((m) => m.drive === drive)).id; };
+  const choose = (e) => {
+    if (e.target.value === 'custom') {
+      e.target.value = v.custom ? 'custom' : model.id; // 취소하면 고르기 전 그대로
+      return askCar();
+    }
+    v.model = e.target.value;
+    v.custom = null;
+    persist();
+    keepScroll();
+  };
+  const choice = (value, text, on) => h('option', { value, selected: on }, text);
   return { view: [head('내 차 등록', state.setup ? 'settings' : null), h('div', { class: 'body' },
-    section('모델', null, h('div', { class: 'between field' }, h('b', null, v.custom ? '직접 입력한 차' : '기아 봉고3 카고'), link(v.custom ? '봉고3로' : '다른 차', () => { if (v.custom) { v.custom = null; persist(); render(); } else askCar(); }))),
-    !v.custom && section('적재량과 구동', null, picks([...new Set(MODELS.map((m) => m.drive))].map((d) => [d, d]), model.drive, (d) => choose(d, model.cab))),
-    !v.custom && section('캡 모양', null, picks(MODELS.filter((m) => m.drive === model.drive).map((m) => [m.cab, m.cab]), model.cab, (c) => choose(model.drive, c))),
+    section('모델', null, h('select', { class: 'field', 'aria-label': '모델', onchange: choose },
+      MODELS.map((m) => choice(m.id, `봉고3 ${m.drive} ${m.cab}`, !v.custom && m === model)), choice('custom', v.custom ? '직접 입력한 차' : '다른 차 직접 입력', Boolean(v.custom))),
+      v.custom && h('div', { style: 'text-align:right;padding-top:8px' }, link('값 고치기', askCar))),
     section('차 크기', v.custom ? null : '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
     h('div', { class: 'between', style: 'min-height:64px' }, v.loadHeight ? `짐 포함 높이 ${meters(v.loadHeight)}` : '짐이 차보다 높나요?', h('button', { type: 'button', class: 'chip', onclick: askHeight }, '높이 입력')),
     h('p', { class: 'note' }, '이 값은 경로를 찾을 때 TMAP에 보내요. 길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 짐 포함 높이를 넣어 주세요.'),
@@ -672,7 +682,7 @@ function askHeight() {
 }
 function askCar() {
   const fields = [['height', '높이 (cm)', 100, 450], ['length', '길이 (cm)', 200, 2000], ['width', '폭 (cm)', 100, 300], ['weight', '차 무게 (kg)', 500, 40000], ['load', '최대 적재량 (kg)', 100, 40000]];
-  openSheet(h('h2', null, '다른 차 직접 입력'), h('p', { class: 'sub' }, '차량등록증에 적힌 값을 넣어 주세요.'), fields.map(([id, label]) => cmField(`car-${id}`, label)),
+  openSheet(h('h2', null, '다른 차 직접 입력'), h('p', { class: 'sub' }, '차량등록증에 적힌 값을 넣어 주세요.'), fields.map(([id, label]) => cmField(`car-${id}`, label, state.vehicle.custom?.[id])),
     btn('확인', 'main', () => {
       const custom = {};
       for (const [id, label, min, max] of fields) {
