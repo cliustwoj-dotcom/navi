@@ -152,7 +152,7 @@ views.home = () => {
         const due = o.stops.find((s) => s.deadline && !s.doneAt)?.deadline;
         return h('div', { class: `item${done ? ' done' : ''}` },
           h('span', { class: 'b', style: 'flex:none' }, `주문 ${o.no}`),
-          h('span', { class: 'grow' }, h('span', { class: 'cut' }, o.stops[0].place.name), h('span', { class: 'ends' }, '→ ', h('span', { class: 'cut' }, drops[0].place.name), drops.length > 1 && ` 외 ${drops.length - 1}곳`), (done || due) && h('small', null, done ? '완료' : `${due}까지`)),
+          h('span', { class: 'grow' }, h('span', { class: 'cut' }, o.stops[0].place.name), o.stops[0].kind === 'P' ? h('span', { class: 'ends' }, '→ ', h('span', { class: 'cut' }, drops[0].place.name), drops.length > 1 && ` 외 ${drops.length - 1}곳`) : h('span', { class: 'ends' }, `배송만 ${drops.length}곳`), (done || due) && h('small', null, done ? '완료' : `${due}까지`)),
           h('button', { type: 'button', class: 'chip', 'aria-label': `주문 ${o.no} 자세히 보기`, onclick: () => { editing = { order: structuredClone(o), isNew: false }; go('order'); } }, '자세히 보기'));
       }),
       !orders.length && !unsaved && h('p', { class: 'note' }, '아직 주문이 없어요. "주문 등록"을 눌러 픽업할 곳과 배송할 곳을 넣어 주세요.'),
@@ -198,10 +198,11 @@ views.order = () => {
   if (!editing) return views.home();
   keepEditing();
   const { order, isNew } = editing;
+  if (order.stops[0]?.kind !== 'P') order.stops.unshift(newStop('P')); // 픽업 없이 저장한 주문. 빈 칸은 저장할 때 버린다
   const drops = order.stops.filter((s) => s.kind === 'D');
   const [pickup] = order.stops;
-  const firstEmpty = order.stops.find((s) => !s.place);
-  const ready = pickup.place && drops.some((s) => s.place);
+  const ready = drops.some((s) => s.place); // 픽업은 비워 둘 수 있다
+  const firstEmpty = !ready && order.stops.find((s) => !s.place);
   const searchable = order.date >= workDay() && order.stops.some((s) => !s.doneAt);
   const remove = (stop) => { order.stops.splice(order.stops.indexOf(stop), 1); keepScroll(); };
   const chip = (text, on, onclick) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Boolean(on)), onclick }, text);
@@ -214,7 +215,8 @@ views.order = () => {
       h('div', { class: 'row top' }, h('b', { class: `grow ${stop.kind}` }, KIND[stop.kind]),
         stop.doneAt && stop.kind === 'D' && link('완료 취소', () => { stop.doneAt = null; keepScroll(); }),
         !stop.doneAt && link('변경', () => pickPlace(stop)),
-        !stop.doneAt && stop.kind === 'D' && drops.length > 1 && link('빼기', () => remove(stop))),
+        !stop.doneAt && stop.kind === 'D' && drops.length > 1 && link('빼기', () => remove(stop)),
+        !stop.doneAt && stop.kind === 'P' && link('빼기', () => { Object.assign(stop, newStop('P')); keepScroll(); })),
       h('div', null, h('b', { class: 'cut', style: 'font-size:18px', onclick: unfold }, stop.place.name), h('div', { class: 'cut sub' }, stop.doneAt ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr)),
       (!stop.doneAt || stop.kind === 'P') && h('div', { class: `chips even${stop.kind === 'D' ? ' four' : ''}` },
         stop.kind === 'P' && chip('픽업 완료', stop.doneAt, () => togglePickup(stop)),
@@ -230,12 +232,12 @@ views.order = () => {
       h('div', { class: 'between', style: 'margin:4px 0 12px' }, h('h2', { style: 'font-size:20px' }, `${order.date === workDay() ? '' : `${dateText(order.date)} `}주문 ${order.no}`),
         !isNew && link('주문 삭제', removeOrder)),
       searchable && btn('여러 주소 붙여넣기', '', () => { pasted = null; if (pastedFor !== order.id) pastedText = ''; pastedFor = order.id; go('paste'); }),
-      h('h2', { class: 'group' }, '픽업 장소'), stopBox(pickup),
+      h('h2', { class: 'group' }, '픽업 장소', !pickup.place && h('span', { class: 'sub', style: 'font-weight:400' }, ' 없으면 비워 두세요')), stopBox(pickup),
       h('h2', { class: 'group' }, `배송 장소 ${drops.filter((s) => s.place).length}곳`),
       h('div', { class: 'stack' }, drops.map(stopBox),
         drops.every((s) => s.place) && btn([icon('plus'), '배송 장소 추가'], '', () => { const s = newStop('D'); order.stops.push(s); pickPlace(s); })),
       h('div', { class: 'foot' },
-        !ready && order.stops.some((s) => s.place) && h('p', { class: 'warn', role: 'status', style: 'padding-bottom:8px;text-align:center' }, pickup.place ? '배송 장소를 한 곳 이상 넣어 주세요' : '픽업 장소를 넣어야 경로를 찾을 수 있어요'),
+        !ready && order.stops.some((s) => s.place) && h('p', { class: 'warn', role: 'status', style: 'padding-bottom:8px;text-align:center' }, '배송 장소를 한 곳 이상 넣어 주세요'),
         searchable
         ? h('div', { class: 'small-big' }, btn('저장만', '', () => saveOrder(false), { disabled: !ready }), btn('경로 탐색', 'main', () => saveOrder(true), { disabled: !ready }))
         : btn('주문 저장', 'main', () => saveOrder(false), { disabled: !ready }))),
@@ -289,9 +291,9 @@ function dropEditing() {
 }
 function saveOrder(search) {
   const { order, isNew } = editing;
-  order.stops = order.stops.filter((s) => s.place); // 비워 둔 배송 칸은 버린다
   const others = pendingOf(order.date).filter((s) => s.orderId !== order.id).length;
-  if (others + order.stops.filter((s) => !s.doneAt).length > MAX_STOPS) return toast(`한 번에 ${MAX_STOPS}곳까지 등록할 수 있어요.`);
+  if (others + order.stops.filter((s) => s.place && !s.doneAt).length > MAX_STOPS) return toast(`한 번에 ${MAX_STOPS}곳까지 등록할 수 있어요.`);
+  order.stops = order.stops.filter((s) => s.place); // 비워 둔 칸은 버린다
   if (isNew) {
     state.orders.push(order);
   } else {
@@ -316,7 +318,7 @@ function saveOrder(search) {
 const plansOf = (order) => [state.plan?.day === order.date && state.plan, state.plans[order.date]].filter(Boolean);
 function skipPickup(plan, pickup) {
   const at = plan.stops.indexOf(pickup.id);
-  if (!pickup.doneAt || at < 0) return;
+  if (pickup.kind !== 'P' || !pickup.doneAt || at < 0) return;
   plan.stops = plan.stops.toSpliced(at, 1);
   const [gone] = plan.legs.slice(at, at + 1);
   plan.legs = plan.legs.toSpliced(at, 1);
@@ -423,7 +425,7 @@ views.found = () => {
       r.place && isFar(r.place) && h('span', { class: 'warn' }, '다른 곳과 멀어요. 주소를 확인하세요')),
     !r.place ? link('빼기', () => drop(r))
       : !pickup.doneAt && h('div', { class: 'seg', role: 'group', 'aria-label': r.place.name }, seg('픽업', r.kind === 'P', () => setPickup(i), 'P'), seg('배송', r.kind === 'D', () => { if (r.kind === 'P') setPickup(-1); }, 'D')));
-  const hint = pickup.doneAt ? '픽업을 마친 주문이라 모두 배송으로 넣어요.' : at < 0 ? (pickup.place ? `픽업은 지금처럼 ${pickup.place.name}이에요.` : '픽업 장소는 다음 화면에서 따로 골라요.')
+  const hint = pickup.doneAt ? '픽업을 마친 주문이라 모두 배송으로 넣어요.' : at < 0 ? (pickup.place ? `픽업은 지금처럼 ${pickup.place.name}이에요.` : '픽업 없이 배송만 넣어요. 픽업은 다음 화면에서 넣을 수 있어요.')
     : pickup.place ? `지금 픽업(${pickup.place.name})이 바뀌어요.` : '픽업은 한 곳만 고를 수 있어요.';
   const put = () => {
     const { stops } = editing.order;

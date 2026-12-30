@@ -120,7 +120,7 @@ const failedKm = new Map();
 const leg = (stop) => {
   const order = state.orders.find((o) => o.id === stop.orderId);
   const live = order?.stops.find((s) => s.id === stop.id);
-  if (!live || live.kind !== 'D') return null;
+  if (!live || live.kind !== 'D' || order.stops[0].kind !== 'P') return null; // 픽업 없는 주문은 잴 곳이 없다
   const from = order.stops[0].place;
   const to = live.place;
   return { live, from, to, id: [from.lat, from.lon, to.lat, to.lon].join() };
