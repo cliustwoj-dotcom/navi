@@ -182,9 +182,16 @@ export async function routeThrough(key, points, option, vehicle, now) {
 }
 
 // TMAP 앱에서 목적지를 여는 주소
-export function tmapLink(place, userAgent = navigator.userAgent) {
-  const query = [['goalname', place.name], ['goalx', place.lon], ['goaly', place.lat], ['rGoName', place.name], ['rGoX', place.lon], ['rGoY', place.lat]]
-    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+// road: 그 구간에서 고른 길('free' | 'toll'). via: 고른 길까지 넘기는 방법. 휴대폰에서 시험해 확인한 방법만 쓰고, 정하지 않았으면 목적지만 넘긴다.
+//   'link' 앱 주소에 rSOpt를 붙인다. 앱 연동 도구의 이름이라 주소에서도 통하는지는 문서에 없다.
+//   'web'  TMAP 공식 실행 주소(guideoption). 이용 키가 필요하고 TMAP 서버로만 간다.
+const GUIDE = { toll: '1', free: '2' }; // 1 최소시간, 2 무료도로
+export function tmapLink(place, userAgent = navigator.userAgent, { road, via, key } = {}) {
+  const guide = via && GUIDE[road];
+  const join = (pairs) => pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  const goal = [['goalname', place.name], ['goalx', place.lon], ['goaly', place.lat]];
+  if (guide && via === 'web' && key) return `https://apis.openapi.sk.com/tmap/app/routes?${join([['appKey', key], ['name', place.name], ['lon', place.lon], ['lat', place.lat], ...goal, ['guideoption', guide]])}`;
+  const query = join([...goal, ['rGoName', place.name], ['rGoX', place.lon], ['rGoY', place.lat], ...(guide && via === 'link' ? [['rSOpt', guide]] : [])]);
   return /Android/i.test(userAgent)
     ? `intent://route?${query}#Intent;scheme=tmap;package=com.skt.tmap.ku;end`
     : `tmap://route?${query}`;

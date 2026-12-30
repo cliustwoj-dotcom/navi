@@ -115,6 +115,11 @@ test('TMAP 주소는 기기에 맞게 만든다', () => {
   const place = { name: '강남역 & 1번', lat: 37.4979, lon: 127.0276 };
   assert.match(tmapLink(place, 'iPhone'), /^tmap:\/\/route\?goalname=%EA%B0%95%EB%82%A8%EC%97%AD%20%26%201/);
   assert.match(tmapLink(place, 'Android 15'), /^intent:.*package=com\.skt\.tmap\.ku;end$/);
+  // 고른 길은 확인한 방법을 정했을 때만 넘긴다.
+  assert.doesNotMatch(tmapLink(place, 'Android 15', { road: 'free' }), /rSOpt/);
+  assert.match(tmapLink(place, 'Android 15', { road: 'free', via: 'link' }), /^intent:.*&rSOpt=2#Intent/);
+  assert.match(tmapLink(place, 'Android 15', { road: 'toll', via: 'web', key: 'k' }), /^https:\/\/apis\.openapi\.sk\.com\/tmap\/app\/routes\?appKey=k&.*&guideoption=1$/);
+  assert.match(tmapLink(place, 'Android 15', { road: 'same', via: 'web', key: 'k' }), /^intent:/);
 });
 
 test('주소와 장소 검색에 함께 나온 같은 주소는 하나만 보인다', async () => {

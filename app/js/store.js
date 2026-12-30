@@ -21,6 +21,7 @@ const DEFAULTS = {
   garage: null,
   garageText: '',
   autoOpen: true,
+  tmapVia: null, // 고른 길까지 TMAP에 넘기는 방법. 휴대폰에서 시험해 맞았을 때만 정한다
   orders: [],
   plan: null, // 지금 운행 중인 경로
   plans: {}, // 미리 짜 둔 날짜별 경로
