@@ -16,13 +16,14 @@ export const MODELS = [
 
 const DEFAULTS = {
   setup: false,
-  vehicle: { model: 'b1-2-s', loadHeight: null, loadDay: null },
+  vehicle: { model: 'b1-2-s', loads: {} },
   toll: { limit: 10 },
   garage: null,
   garageText: '',
   autoOpen: true,
   orders: [],
-  plan: null,
+  plan: null, // 지금 운행 중인 경로
+  plans: {}, // 미리 짜 둔 날짜별 경로
 };
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -30,7 +31,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const plainPickups = (orders) => (orders ?? []).map((o) => ({ ...o, stops: o.stops.map((s) => (s.kind === 'P' ? { ...s, deadline: null, pos: null } : s)) }));
 const merge = (saved) => ({
   ...clone(DEFAULTS), ...saved,
-  vehicle: { ...DEFAULTS.vehicle, ...saved?.vehicle },
+  vehicle: { model: saved?.vehicle?.model ?? DEFAULTS.vehicle.model, loads: saved?.vehicle?.loads ?? (saved?.vehicle?.loadDay ? { [saved.vehicle.loadDay]: saved.vehicle.loadHeight } : {}) },
   toll: { limit: saved?.toll?.limit ?? DEFAULTS.toll.limit },
   orders: plainPickups(saved?.orders),
 });
@@ -66,9 +67,9 @@ export function setKey(value) {
 }
 
 // 짐 높이는 날마다 달라서 넣은 날에만 쓴다. 차보다 높을 때만 값이 있다.
-export function vehicleSpec() {
-  const { model, loadDay } = state.vehicle;
-  const loadHeight = loadDay === dayKey() ? state.vehicle.loadHeight : null;
+export function vehicleSpec(day = dayKey()) {
+  const { model, loads } = state.vehicle;
+  const loadHeight = loads[day] ?? null;
   const spec = MODELS.find((m) => m.id === model) ?? MODELS[0];
   return { ...spec, height: Math.max(spec.height, loadHeight ?? 0), loaded: loadHeight > spec.height };
 }

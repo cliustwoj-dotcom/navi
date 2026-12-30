@@ -115,6 +115,17 @@ export async function roadMatrix(key, points) {
   return { time: table('duration'), distance: table('distance') };
 }
 
+// 두 곳 사이를 TMAP 추천 경로로 갈 때의 실제 도로 거리(m)
+export async function roadDistance(key, from, to) {
+  const data = await call(key, 'routes', { body: {
+    reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', searchOption: '0', trafficInfo: 'N', totalValue: 2,
+    startName: encodeURIComponent('픽업'), startX: String(from.lon), startY: String(from.lat), endName: encodeURIComponent('배송'), endX: String(to.lon), endY: String(to.lat),
+  } });
+  const meters = Number((data?.features?.find((f) => f.properties?.totalDistance != null)?.properties ?? data?.properties ?? data)?.totalDistance);
+  if (!(meters > 0)) throw new TmapError('거리 결과가 비어 있어요.', 200);
+  return meters;
+}
+
 const two = (v) => String(v).padStart(2, '0');
 const stamp = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}${two(d.getHours())}${two(d.getMinutes())}`;
 
