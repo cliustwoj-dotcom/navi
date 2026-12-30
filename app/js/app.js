@@ -1,7 +1,7 @@
 import { PRACTICE_ADDR, PRACTICE_PLACES } from './places.js';
 import { pickupsFirst, tollTip } from './plan.js';
 import { pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
-import { dayKey, deletePhoto, getKey, getPhoto, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
+import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
 import { searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
@@ -501,11 +501,11 @@ views.compare = () => {
       ahead && [h('b', null, '시간'), h('span', null, `${clock(leaveAt)} 출발`), h('button', { type: 'button', class: 'chip', onclick: askDepart }, '출발 시간 변경')],
       h('b', null, '출발'), h('span', null, endpointName(draft.base.start)), h('button', { type: 'button', class: 'chip', onclick: changeStart }, '출발지 변경'),
       h('b', null, '도착'), h('span', null, end ? endpointName(end.place) : state.garage ? '마지막 배송 장소' : '차고지를 등록해 주세요'), h('button', { type: 'button', class: 'chip', onclick: changeEnd }, '도착지 변경'),
-      h('b', null, '높이'), h('span', null, `${meters(car.height)} (${car.loaded ? '짐 포함' : '차 높이'})`), h('button', { type: 'button', class: 'chip', onclick: askHeight }, '짐 높이 변경')),
+      LOAD_HEIGHT && [h('b', null, '높이'), h('span', null, `${meters(car.height)} (${car.loaded ? '짐 포함' : '차 높이'})`), h('button', { type: 'button', class: 'chip', onclick: askHeight }, '짐 높이 변경')]),
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
-      car.loaded ? h('p', { class: 'note warn', style: 'margin-bottom:14px' }, `짐까지 ${meters(car.height)}예요. TMAP 앱의 차량 정보에도 이 높이를 넣어 주세요.`, h('br'), '낮은 굴다리와 지하주차장은 입구의 높이 표지판을 꼭 확인하세요.')
-        : h('p', { class: 'note', style: 'margin-bottom:14px' }, `${ahead ? '그날' : '오늘'} 짐이 차보다 높으면 "짐 높이 변경"을 눌러 주세요.`, h('br'), '낮은 굴다리도 조심하세요.'),
+      LOAD_HEIGHT && (car.loaded ? h('p', { class: 'note warn', style: 'margin-bottom:14px' }, `짐까지 ${meters(car.height)}예요. TMAP 앱의 차량 정보에도 이 높이를 넣어 주세요.`, h('br'), '낮은 굴다리와 지하주차장은 입구의 높이 표지판을 꼭 확인하세요.')
+        : h('p', { class: 'note', style: 'margin-bottom:14px' }, `${ahead ? '그날' : '오늘'} 짐이 차보다 높으면 "짐 높이 변경"을 눌러 주세요.`, h('br'), '낮은 굴다리도 조심하세요.')),
       h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard)),
       h('p', { class: 'sub', style: 'padding:8px 0 14px' }, board.sort === 'far' && !draft.base.end ? SORTS.far[1].replace('도착지', '출발지') : SORTS[board.sort][1],
         board.sort === 'far' && !draft.base.end && ' 도착지를 정하면 도착지 기준으로 바뀌어요.'),

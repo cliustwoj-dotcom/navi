@@ -68,9 +68,11 @@ export function setKey(value) {
 }
 
 // 짐 높이는 날마다 달라서 넣은 날에만 쓴다. 차보다 높을 때만 값이 있다.
+// 짐 높이 넣기는 써 보고 다시 넣기로 해서 꺼 두었다. true로 바꾸면 경로 비교 화면의 줄과 안내가 돌아온다.
+export const LOAD_HEIGHT = false;
 export function vehicleSpec(day = dayKey()) {
   const { model, loads } = state.vehicle;
-  const loadHeight = loads[day] ?? null;
+  const loadHeight = (LOAD_HEIGHT && loads[day]) || null;
   const spec = MODELS.find((m) => m.id === model) ?? MODELS[0];
   return { ...spec, height: Math.max(spec.height, loadHeight ?? 0), loaded: loadHeight > spec.height };
 }
