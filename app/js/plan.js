@@ -69,6 +69,7 @@ export function startDelivery(list, after, away, mode) {
 
 // 통행료 팁 한 줄. 할인 조건은 화면의 "통행료 팁"에 자세히 나온다.
 export function tollTip(now) {
+  if (now.getDay() % 6 === 0) return '출퇴근 할인은 평일에만 있어요';
   const h = now.getHours();
   if ((h >= 5 && h < 7) || (h >= 20 && h < 22)) return '지금은 하이패스 출퇴근 50% 할인 시간이에요';
   if ((h >= 7 && h < 9) || (h >= 18 && h < 20)) return '지금은 하이패스 출퇴근 20% 할인 시간이에요';

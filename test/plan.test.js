@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip } from '../app/js/plan.js';
 import { solveRoute } from '../app/js/solver.js';
-import { routeThrough, searchPlaces, tmapLink } from '../app/js/tmap.js';
+import { routeThrough, searchPlaces, tmapLink, tollClass } from '../app/js/tmap.js';
 
 const stop = (orderId, kind, pos = null) => ({ orderId, kind, pos });
 const flat = (n) => Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (__, j) => (i === j ? 0 : 1 + ((i * 7 + j * 3) % 5))));
@@ -88,6 +88,7 @@ test('통행료 팁은 시간과 등록 상태를 따른다', () => {
   assert.match(tollTip(at(6)), /50%/);
   assert.match(tollTip(at(19)), /20%/);
   assert.match(tollTip(at(23)), /05시부터/);
+  assert.match(tollTip(new Date(2026, 11, 26, 6, 0)), /평일에만/);
 });
 
 test('TMAP 주소는 기기에 맞게 만든다', () => {
@@ -130,6 +131,8 @@ test('차 크기와 짐 높이를 경로 요청에 보내고, 빼고 찾았으�
   try {
     const go = () => routeThrough('k', [{ name: '가', lat: 35, lon: 126 }, { name: '나', lat: 35.1, lon: 126.1 }], '1', { height: 250, length: 512.5, width: 174, weight: 1690, load: 300 }, new Date());
     assert.equal((await go()).noTruck, false);
+    assert.equal(sent[0].carType, '1');
+    assert.deepEqual([1000, 1200, 2400, 2500, 5500, 10000, 20000].map(tollClass), ['1', '1', '1', '2', '3', '4', '5']);
     assert.deepEqual([sent[0].truckType, sent[0].truckHeight, sent[0].truckLength, sent[0].truckWidth, sent[0].truckWeight, sent[0].truckTotalWeight], ['1', '250', '513', '174', '500', '1990']);
     refuse = true;
     assert.equal((await go()).noTruck, true);

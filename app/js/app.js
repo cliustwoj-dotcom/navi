@@ -2,7 +2,7 @@ import { PRACTICE_ADDR, PRACTICE_PLACES } from './places.js';
 import { pickupsFirst, tollTip } from './plan.js';
 import { compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
-import { searchPlaces, tmapLink } from './tmap.js';
+import { searchPlaces, tmapLink, tollClass } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
 const app = document.getElementById('app');
@@ -67,7 +67,7 @@ function render() {
   run++;
   let name = location.hash.slice(1) || 'home';
   if (!views[name]) name = 'home';
-  if (!state.setup && !['car', 'toll', 'key'].includes(name)) name = 'car';
+  if (!state.setup && !['car', 'key'].includes(name)) name = 'car';
   dropMap();
   document.getElementById('sheet').close();
   const { view, after } = views[name]();
@@ -662,10 +662,13 @@ views.car = () => {
     section('모델', null, h('select', { class: 'field', 'aria-label': '모델', onchange: choose },
       MODELS.map((m) => choice(m.id, `봉고3 ${m.drive} ${m.cab}`, !v.custom && m === model)), choice('custom', v.custom ? '직접 입력한 차' : '다른 차 직접 입력', Boolean(v.custom))),
       v.custom && h('div', { style: 'text-align:right;padding-top:8px' }, link('값 고치기', askCar))),
+    tollClass(spec.load) !== '1' && h('p', { class: 'note' }, `최대 적재량을 보고 통행료를 ${tollClass(spec.load)}종 요금으로 어림해요. 실제 종은 바퀴 축과 폭으로 정해져요.`),
     section('차 크기', v.custom ? null : '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
     h('div', { class: 'between', style: 'min-height:64px' }, v.loadHeight ? `짐 포함 높이 ${meters(v.loadHeight)}` : '짐이 차보다 높나요?', h('button', { type: 'button', class: 'chip', onclick: askHeight }, '높이 입력')),
-    h('p', { class: 'note' }, '이 값은 경로를 찾을 때 TMAP에 보내요. 길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 짐 포함 높이를 넣어 주세요.'),
-    h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'toll'))))] };
+    section('유료도로 추천 기준', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], state.toll.limit, (value) => { state.toll.limit = value; }),
+      h('p', { class: 'sub', style: 'padding-top:8px' }, `유료도로가 ${state.toll.limit}분 이상 빠르면 유료도로에, 아니면 무료도로에 "추천"을 붙여요.`)),
+    h('p', { class: 'note' }, '차 크기는 경로를 찾을 때 TMAP에 보내요. 길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 짐 포함 높이를 넣어 주세요.'),
+    h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
 };
 const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];
 function askHeight() {
@@ -696,14 +699,6 @@ function askCar() {
     }), btn('취소', '', closeSheet));
 }
 
-views.toll = () => {
-  const t = state.toll;
-  return { view: [head('유료도로 추천 기준', state.setup ? 'settings' : 'car'), h('div', { class: 'body' },
-    section('유료도로는 이만큼 빨라야 추천', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], t.limit, (v) => { t.limit = v; }),
-      h('p', { class: 'panel', style: 'margin-top:10px' }, `유료도로가 ${t.limit}분 이상 빠르면 유료도로를, 아니면 무료도로를 추천해요.`),
-      h('p', { class: 'sub', style: 'padding-top:10px' }, '두 경로는 늘 함께 보여주고, 여기서는 어느 쪽에 "추천"을 붙일지만 정해요. 통행료는 할인 전 금액이에요.')),
-    h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
-};
 
 let settingUp = false; // 차고지를 정한 뒤 오늘 화면으로 갈지
 function findGarage() {
@@ -772,7 +767,7 @@ views.key = () => {
     settingUp = first || (Boolean(getKey()) && (!state.garage || state.garage.addr === PRACTICE_ADDR));
     go(settingUp ? 'garage' : 'settings');
   };
-  return { view: [head('TMAP 키', state.setup ? 'settings' : 'toll'), h('div', { class: 'body' },
+  return { view: [head('TMAP 키', state.setup ? 'settings' : 'car'), h('div', { class: 'body' },
     section('TMAP 이용 키', '실제 주소를 찾고 도로로 계산하려면 필요해요. 이 휴대폰에만 저장하고 TMAP에만 보내요.', h('label', { class: 'name', for: 'app-key' }, 'appKey'), input, peek), trouble,
     h('p', { class: 'note' }, '키는 ', h('a', { href: 'https://openapi.sk.com/', target: '_blank', rel: 'noopener' }, 'SK open API'), '에서 무료로 받을 수 있어요.'),
     h('div', { class: 'foot' }, btn('키 저장', 'main', async () => {
@@ -800,8 +795,7 @@ views.settings = () => {
   const line = (title, value, onclick) => h('button', { type: 'button', class: 'item', style: 'min-height:66px', onclick }, h('span', { class: 'grow' }, h('b', null, title), h('small', null, value)), icon('right'));
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => restore(e.target.files[0]) });
   return { view: [head('설정', 'home'), h('div', { class: 'body', style: 'padding-bottom:32px' },
-    line('내 차', spec, () => go('car')),
-    line('유료도로 추천 기준', `${state.toll.limit}분 이상 빠를 때`, () => go('toll')),
+    line('내 차', `${spec}, 유료도로는 ${state.toll.limit}분 이상 빠르면 추천`, () => go('car')),
     line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
     line('차고지', state.garage?.name ?? '정하지 않음', () => { settingUp = false; go('garage'); }),
     canInstall() && line('홈 화면에 추가', '앱처럼 아이콘으로 열기', install),
@@ -835,7 +829,7 @@ views.tips = () => {
   const row = (a, b) => h('div', { class: 'item' }, h('span', { class: 'grow' }, a), h('b', null, b));
   const back = draft ? 'compare' : 'settings';
   return { view: [head('통행료 팁', back), h('div', { class: 'body', style: 'padding-bottom:32px' },
-    section('출퇴근 할인', null, h('p', { class: 'sub', style: 'padding-bottom:8px' }, '하이패스로 도로공사 구간 20km 미만을 갈 때. 신청하지 않아도 돼요.'), row('05~07시, 20~22시', '50% 할인'), row('07~09시, 18~20시', '20% 할인')),
+    section('출퇴근 할인', null, h('p', { class: 'sub', style: 'padding-bottom:8px' }, '평일에 하이패스로 도로공사 구간 20km 미만을 갈 때. 신청하지 않아도 돼요.'), row('05~07시, 20~22시', '50% 할인'), row('07~09시, 18~20시', '20% 할인')),
     section('심야 할인', null, h('p', { class: 'sub', style: 'padding-bottom:8px' }, '영업용 화물차만. 영업소에서 신청해야 해요.'), row('21~06시', '30% 또는 50% 할인'),
       h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding-top:8px' }, '밤에 달린 시간의 비율에 따라 달라져요. 2026년 12월 31일까지로 확인했고, 그 뒤에는 연장됐는지 확인이 필요해요.')),
     h('div', { class: 'panel dark', style: 'margin-top:24px' }, h('b', { style: 'font-size:18px' }, '둘 중 하나만 받을 수 있어요'), h('p', null, '봉고3가 심야할인을 신청하면 출퇴근 할인은 받을 수 없어요. 주로 일하는 시간에 맞춰 고르세요.')),
