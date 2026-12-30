@@ -2,7 +2,7 @@ import { PRACTICE_ADDR, PRACTICE_PLACES } from './places.js';
 import { pickupsFirst, tollTip } from './plan.js';
 import { compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
-import { searchPlaces, tmapLink, tollClass } from './tmap.js';
+import { searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
 const app = document.getElementById('app');
@@ -344,13 +344,20 @@ async function fillSort(mine, id) {
     mine.failed[id] = error.message;
   }
 }
+// 뒤에서 계산이 끝났을 때 화면을 고친다. 창이 열려 있으면 닫힌 뒤에 고쳐서, 고르던 창이 저절로 닫히지 않게 한다.
+function refreshBoard(mine) {
+  const show = () => { if (board === mine && draft && location.hash === '#compare') keepScroll(); };
+  const sheet = document.getElementById('sheet');
+  if (sheet.open) sheet.addEventListener('close', show, { once: true });
+  else show();
+}
 async function fillBoard(mine) {
   for (const id of ['near', 'far']) {
     if (board !== mine || !draft) return;
     if (mine.routes[id] || mine.failed[id]) continue;
     await new Promise((resolve) => setTimeout(resolve, 30)); // 계산하기 전에 화면부터 보여준다
     await fillSort(mine, id);
-    if (board === mine && draft && location.hash === '#compare') keepScroll();
+    refreshBoard(mine);
   }
 }
 const search = async () => {
@@ -364,7 +371,7 @@ async function pickSort(id) {
     delete mine.failed[id];
     keepScroll();
     await fillSort(mine, id);
-    if (board === mine && draft && location.hash === '#compare') keepScroll();
+    refreshBoard(mine);
     return;
   }
   mine.sort = id;
@@ -652,26 +659,14 @@ views.car = () => {
   const v = state.vehicle;
   const model = MODELS.find((m) => m.id === v.model) ?? MODELS[0];
   const spec = vehicleSpec();
-  const choose = (e) => {
-    if (e.target.value === 'custom') {
-      e.target.value = v.custom ? 'custom' : model.id; // 취소하면 고르기 전 그대로
-      return askCar();
-    }
-    v.model = e.target.value;
-    v.custom = null;
-    persist();
-    keepScroll();
-  };
-  const choice = (value, text, on) => h('option', { value, selected: on }, text);
+  const choose = (e) => { v.model = e.target.value; persist(); keepScroll(); };
   return { view: [head('내 차 등록', state.setup ? 'settings' : null), h('div', { class: 'body' },
     section('모델', null, h('select', { class: 'field', 'aria-label': '모델', onchange: choose },
-      MODELS.map((m) => choice(m.id, `봉고3 ${m.drive} ${m.cab}`, !v.custom && m === model)), choice('custom', v.custom ? '직접 입력한 차' : '다른 차 직접 입력', Boolean(v.custom))),
-      v.custom && h('div', { style: 'text-align:right;padding-top:8px' }, link('값 고치기', askCar))),
-    tollClass(spec.load) !== '1' && h('p', { class: 'note' }, `최대 적재량을 보고 통행료를 ${tollClass(spec.load)}종 요금으로 어림해요. 실제 종은 바퀴 축과 폭으로 정해져요.`),
-    section('차 크기', v.custom ? null : '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
+      MODELS.map((m) => h('option', { value: m.id, selected: m === model }, `봉고3 ${m.drive} ${m.cab}`)))),
+    section('차 크기', '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
     section('유료도로 추천 기준', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], state.toll.limit, (value) => { state.toll.limit = value; }),
       h('p', { class: 'sub', style: 'padding-top:8px' }, `유료도로가 ${state.toll.limit}분 이상 빠르면 유료도로에, 아니면 무료도로에 "추천"을 붙여요.`)),
-    h('p', { class: 'note' }, '길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 높이를 넣어 주세요. 짐 높이는 경로 비교 화면에서 그날그날 넣어요.'),
+    h('p', { class: 'note' }, '길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 높이를 넣어 주세요.'),
     h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
 };
 const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];
@@ -686,21 +681,6 @@ function askHeight() {
       persist();
       closeSheet();
       if (vehicleSpec().height !== before) again();
-    }), btn('취소', '', closeSheet));
-}
-function askCar() {
-  const fields = [['height', '높이 (cm)', 100, 450], ['length', '길이 (cm)', 200, 2000], ['width', '폭 (cm)', 100, 300], ['weight', '차 무게 (kg)', 500, 40000], ['load', '최대 적재량 (kg)', 100, 40000]];
-  openSheet(h('h2', null, '다른 차 직접 입력'), h('p', { class: 'sub' }, '차량등록증에 적힌 값을 넣어 주세요.'), fields.map(([id, label]) => cmField(`car-${id}`, label, state.vehicle.custom?.[id])),
-    btn('확인', 'main', () => {
-      const custom = {};
-      for (const [id, label, min, max] of fields) {
-        custom[id] = Number(document.getElementById(`car-${id}`).value);
-        if (!(custom[id] >= min && custom[id] <= max)) return toast(`${label}: ${min}에서 ${max} 사이로 넣어 주세요.`);
-      }
-      state.vehicle.custom = custom;
-      persist();
-      closeSheet();
-      render();
     }), btn('취소', '', closeSheet));
 }
 
@@ -796,7 +776,7 @@ views.key = () => {
 };
 
 views.settings = () => {
-  const spec = state.vehicle.custom ? '직접 입력한 차' : (({ drive, cab }) => `봉고3 ${drive} ${cab}`)(MODELS.find((m) => m.id === state.vehicle.model) ?? MODELS[0]);
+  const spec = (({ drive, cab }) => `봉고3 ${drive} ${cab}`)(MODELS.find((m) => m.id === state.vehicle.model) ?? MODELS[0]);
   const line = (title, value, onclick) => h('button', { type: 'button', class: 'item', style: 'min-height:66px', onclick }, h('span', { class: 'grow' }, h('b', null, title), h('small', null, value)), icon('right'));
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => restore(e.target.files[0]) });
   return { view: [head('설정', 'home'), h('div', { class: 'body', style: 'padding-bottom:32px' },

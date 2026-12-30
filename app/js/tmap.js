@@ -118,14 +118,11 @@ export async function roadMatrix(key, points) {
 const two = (v) => String(v).padStart(2, '0');
 const stamp = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}${two(d.getHours())}${two(d.getMinutes())}`;
 
-// 통행료 차종(1~5종)을 최대 적재량(kg)으로 어림한다. 실제 기준은 축 수와 바퀴 폭이다.
-export const tollClass = (load) => String(1 + [2500, 5500, 10000, 20000].filter((kg) => load >= kg).length);
-
 // option: '1' 무료도로 우선, '2' 최소 시간
 export async function routeThrough(key, points, option, vehicle, now) {
   const [start, end] = [points[0], points.at(-1)];
   const base = {
-    reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', searchOption: option, carType: tollClass(vehicle.load), startTime: stamp(now),
+    reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', searchOption: option, carType: '1', startTime: stamp(now),
     startName: encodeURIComponent('출발'), startX: String(start.lon), startY: String(start.lat),
     endName: encodeURIComponent(end.name), endX: String(end.lon), endY: String(end.lat),
     viaPoints: points.slice(1, -1).map((p, i) => ({ viaPointId: String(i + 1), viaPointName: encodeURIComponent(p.name), viaX: String(p.lon), viaY: String(p.lat) })),
