@@ -1,4 +1,4 @@
-import { PRACTICE_ADDR, PRACTICE_PLACES } from './places.js';
+import { PRACTICE_ADDR, PRACTICE_PLACES, PRACTICE_START } from './places.js';
 import { pickupsFirst } from './plan.js';
 import { fastest, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
@@ -75,9 +75,9 @@ function render() {
   scrollTo(0, 0);
   after?.();
 }
-const head = (title, back) => h('header', { class: 'head' },
+const head = (title, back, clocked = true) => h('header', { class: 'head' },
   back ? h('button', { type: 'button', class: 'icon', 'aria-label': '뒤로', onclick: () => go(back) }, icon('back')) : h('span', { style: 'width:16px' }),
-  h('h1', null, title), clockBox());
+  h('h1', null, title), clocked && clockBox());
 const mapBox = (height) => h('div', { class: 'map', style: `height:${height}px`, role: 'button', tabindex: 0, 'aria-label': '지도 크게 보기' });
 const pinsOf = (rows, offset = 0) => rows.map((r, i) => ({ ...r.stop.place, kind: r.stop.kind, label: i + 1 + offset }));
 
@@ -477,12 +477,10 @@ views.compare = () => {
     const target = modePicks(id);
     // 구간별 추천이 가장 빠른 길과 같으면 추천에만 표시한다.
     const on = target.join() === picks.join() && (id === 'auto' || draft.auto.join() !== picks.join());
-    const r = pickedRoute(draft, target);
-    return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(on), onclick: () => { board.mode = id; [...Object.values(board.routes), board.first].forEach((d) => d && setMode(d, id)); pickBest(board); keepScroll(); } }, name,
-      h('span', null, duration(r.time)), h('span', null, won(r.fare)));
+    return h('button', { type: 'button', class: 'leg', 'aria-pressed': String(on), onclick: () => { board.mode = id; [...Object.values(board.routes), board.first].forEach((d) => d && setMode(d, id)); pickBest(board); keepScroll(); } }, name);
   };
   const roads = () => [
-    !allSame && h('div', { class: 'sorts', role: 'group', 'aria-label': '도로 한 번에 고르기', style: 'margin-top:10px' }, [['auto', '구간별 추천'], ['toll', '가장 빠르게']].map(modeCard)),
+    !allSame && h('div', { class: 'seg', role: 'group', 'aria-label': '도로 한 번에 고르기' }, [['auto', '구간별 추천'], ['toll', '가장 빠르게']].map(modeCard)),
     h('div', { class: 'between b sum' }, h('span', null, `${duration(route.time)}, ${km(route.distance)}`), h('span', null, `통행료 ${won(route.fare)}`)),
     allSame && route.fare > 0 && h('p', { class: 'note' }, '통행료가 없는 길은 받지 못했어요.'),
     !allSame && picks.some((p, i) => p === 'free' && route.legs[i].fare > 0) && h('p', { class: 'note' }, '무료로 골라도 통행료가 나오는 구간이 있어요. TMAP이 통행료 없는 길을 주지 않은 구간이에요.'),
@@ -499,7 +497,7 @@ views.compare = () => {
   const sortCard = (id) => {
     const shown = board.routes[id] && pickedRoute(board.routes[id]);
     return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(board.sort === id), onclick: () => pickSort(id) }, SORTS[id],
-      h('span', null, shown ? duration(shown.time) : board.failed[id] ? '다시 시도' : '계산 중'), h('span', null, shown ? km(shown.distance) : ''));
+      h('span', null, shown ? duration(shown.time) : board.failed[id] ? '다시 시도' : '계산 중'));
   };
   // 화면과 큰 지도 양쪽에 나온다.
   const sortBar = () => h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard));
@@ -507,11 +505,10 @@ views.compare = () => {
   const change = old.length ? Math.round((rows.at(-1).arrival - old.at(-1).arrival) / 60000) : 0;
   const late = rows.filter((r) => r.late);
   const view = [
-    head(ahead ? `${dateText(draft.base.day)} 경로` : '경로 비교', 'home'),
+    head(ahead ? `${dateText(draft.base.day)} 경로` : '경로 비교', 'home', false),
     h('div', { class: 'trip' },
       ahead && [h('b', null, '시간'), h('span', null, `${clock(leaveAt)} 출발`), h('button', { type: 'button', class: 'chip', onclick: askDepart }, '출발 시간 변경')],
-      h('b', null, '출발'), h('span', null, endpointName(draft.base.start)), h('button', { type: 'button', class: 'chip', onclick: changeStart }, '출발지 변경'),
-      h('b', null, '도착'), h('span', null, end ? endpointName(end.place) : state.garage ? '마지막 배송 장소' : '차고지를 등록해 주세요'), h('button', { type: 'button', class: 'chip', onclick: changeEnd }, '도착지 변경'),
+      h('span', { class: 'way-line' }, shortName(draft.base.start), h('b', { 'aria-label': '에서' }, ' → '), end ? shortName(end.place) : '마지막 배송 장소'), h('button', { type: 'button', class: 'chip', onclick: changeEnds }, '출발, 도착 변경'),
       LOAD_HEIGHT && [h('b', null, '높이'), h('span', null, `${meters(car.height)} (${car.loaded ? '짐 포함' : '차 높이'})`), h('button', { type: 'button', class: 'chip', onclick: askHeight }, '짐 높이 변경')]),
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
@@ -570,8 +567,9 @@ const stopRows = (rows, day, leg) => {
   const tag = nameTags(rows, day);
   return rows.map((r, i) => placeRow({ no: String(i + 1), look: r.stop.kind, name: r.stop.place.name, info: [tag(r.stop), kmTag(r.stop)].flat(), time: r.arrival, late: r.late, ...(leg ? leg(i) : { side: wayText(r.way) }) }));
 };
-const endpointName = (place) => (isGarage(place) ? `차고지 (${place.name})` : place.name);
-const endpointRow = (no, title, place, time, extra) => placeRow({ no, look: 'me', name: endpointName(place), info: title, time, ...extra });
+// 화면이 좁으니 차고지는 이름만, 연습용 출발지는 '현재 위치'로 줄인다.
+const shortName = (place) => (isGarage(place) ? '차고지' : place.name === PRACTICE_START.name ? '현재 위치' : place.name);
+const endpointRow = (no, title, place, time, extra) => placeRow({ no, look: 'me', name: shortName(place), info: title, time, ...extra });
 const finishRow = (f) => f && endpointRow('끝', '도착', f.place, f.arrival, { side: wayText(f.way) });
 const finishPin = (f) => (f ? [{ ...f.place, kind: 'end', label: '끝' }] : []);
 
@@ -580,6 +578,10 @@ function again() {
   draft = null;
   closeSheet();
   go('compare');
+}
+function changeEnds() {
+  openSheet(h('h2', null, '무엇을 바꿀까요?'),
+    btn('출발지 변경', '', () => { closeSheet(); changeStart(); }), btn('도착지 변경', '', () => { closeSheet(); changeEnd(); }), btn('닫기', 'main', closeSheet));
 }
 function changeStart() {
   const { garage } = state;
