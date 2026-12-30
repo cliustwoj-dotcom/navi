@@ -157,28 +157,38 @@ export async function findOrders(day, end, { departAt = null, ahead = false } = 
   return { day, departAt, ahead, stops, start, end, matrix, roughOrder, gaps, why, orderFor, orders: { best: orderFor('best') } };
 }
 
-function roughRoute(points, legs) {
-  let distance = 0;
-  for (let i = 1; i < points.length; i++) distance += haversine(points[i - 1], points[i]) * ROUGH_DETOUR;
-  return { time: legs.reduce((a, b) => a + b, 0), distance, fare: 0, line: points.map((p) => [p.lat, p.lon]) };
+const total = (legs) => ({
+  time: legs.reduce((sum, l) => sum + l.time, 0), distance: legs.reduce((sum, l) => sum + l.distance, 0),
+  fare: legs.reduce((sum, l) => sum + l.fare, 0), line: legs.flatMap((l) => l.line),
+});
+const STAY = { time: 0, distance: 0, fare: 0, line: [] }; // 같은 곳이 이어지는 구간
+
+// 키 없이 연습할 때의 구간 값. 먼 구간에만 유료도로가 있는 것처럼 지어낸다.
+function practiceRoutes(points, legs) {
+  const free = legs.map((time, i) => ({ time, distance: haversine(points[i], points[i + 1]) * ROUGH_DETOUR, fare: 0, line: [points[i], points[i + 1]].map((p) => [p.lat, p.lon]) }));
+  const toll = free.map((l) => (l.distance > 8000 ? { ...l, time: l.time * (l.distance > 14000 ? 0.65 : 0.85), fare: 900 + Math.round(l.distance / 2000) * 100 } : l));
+  return { free: { ...total(free), legs: free }, toll: { ...total(toll), legs: toll } };
 }
 
-// 정해진 순서로 무료도로와 유료도로를 비교한다. 손으로 순서를 바꾼 뒤에도 쓴다.
+export const sameRoad = (a, b) => a.fare === b.fare && Math.abs(a.time - b.time) < 60 && Math.abs(a.distance - b.distance) < 100;
+
+// 정해진 순서로 무료도로와 유료도로를 구간마다 비교한다. 손으로 순서를 바꾼 뒤에도 쓴다.
 export async function compareRoutes(base, sequence) {
   const { stops, start, end, matrix } = base;
   const nodes = [0, ...sequence.map((i) => i + 1), ...(end ? [stops.length + 1] : [])];
   const legs = nodes.slice(1).map((node, i) => matrix[nodes[i]][node]);
   const points = [start, ...sequence.map((i) => stops[i].place), ...(end ? [end] : [])];
   const key = getKey();
-  const routes = {};
+  let routes = {};
   const errors = {};
   if (!key) {
-    routes.free = roughRoute(points, legs);
+    routes = practiceRoutes(points, legs);
   } else {
-    // 같은 곳이 이어지면 한 번만 보낸다.
-    const distinct = points.filter((p, i) => i === 0 || haversine(points[i - 1], p) > 5);
+    // 같은 곳이 이어지면 한 번만 보낸다. moves[i]: i번 구간이 실제로 움직이는 구간인지
+    const moves = points.slice(1).map((p, i) => haversine(points[i], p) > 5);
+    const distinct = points.filter((_, i) => i === 0 || moves[i - 1]);
     if (distinct.length < 2) {
-      routes.free = { time: 0, distance: 0, fare: 0, line: [] };
+      routes.free = { ...STAY, legs: null };
     } else {
       const [free, toll] = await Promise.allSettled(['1', '2'].map((option) => routeThrough(key, distinct, option, vehicleSpec(base.day), new Date(base.departAt ?? Date.now()))));
       if (free.status === 'fulfilled') routes.free = free.value;
@@ -186,14 +196,41 @@ export async function compareRoutes(base, sequence) {
       if (toll.status === 'fulfilled') routes.toll = toll.value;
       else errors.toll = toll.reason.message;
       if (!routes.free && !routes.toll) throw free.reason;
+      for (const r of Object.values(routes)) {
+        let at = 0;
+        if (r.legs) r.legs = moves.map((go) => (go ? r.legs[at++] : STAY));
+      }
     }
   }
-  return { base, sequence, legs, routes, errors, ...chooseRoute(routes.free, routes.toll, state.toll.limit), practice: !key, at: Date.now() };
+  const { limit } = state.toll;
+  const split = Boolean(routes.free?.legs && routes.toll?.legs);
+  // 구간마다 기준 시간으로 고른다. 두 길이 같은 구간은 고를 것이 없어 'same'으로 둔다.
+  const auto = split ? routes.free.legs.map((f, i) => (sameRoad(f, routes.toll.legs[i]) ? 'same' : chooseRoute(f, routes.toll.legs[i], limit).pick)) : null;
+  return setMode({ base, sequence, legs, routes, errors, split, auto, ...chooseRoute(routes.free, routes.toll, limit), practice: !key, at: Date.now() }, 'auto');
 }
 
-export function schedule(draft, option, from = draft.base.departAt ?? Date.now()) {
-  const legs = scaleLegs(draft.legs, draft.routes[option].time);
-  const times = arrivals(legs, from);
+// 고르는 방식: 'auto' 구간마다 기준 시간으로, 'free' 모두 무료, 'toll' 모두 유료. 구간별로 나눌 수 없으면 전체를 하나로 고른다.
+export function setMode(draft, mode) {
+  if (draft.split) draft.picks = draft.auto.map((p) => (p === 'same' || mode === 'auto' ? p : mode));
+  else draft.whole = draft.routes[mode] ? mode : draft.pick;
+  return draft;
+}
+
+// 지금 고른 길을 이어 붙인 전체 경로
+export function pickedRoute(draft, picks = draft.picks) {
+  const { routes, split } = draft;
+  if (!split) return { ...routes[draft.whole], noTruck: Boolean(routes[draft.whole].noTruck) };
+  const legs = picks.map((p, i) => routes[p === 'toll' ? 'toll' : 'free'].legs[i]);
+  const used = (id) => picks.some((p) => p === id || (p === 'same' && id === 'free'));
+  return { ...total(legs), legs, noTruck: ['free', 'toll'].some((id) => used(id) && routes[id].noTruck) };
+}
+
+// 구간마다 고른 길과 통행료. 구간별로 나눌 수 없으면 전체의 선택을 모든 구간에 적는다.
+const roadsOf = (draft, route) => (draft.split ? draft.picks.map((road, i) => ({ road, fare: route.legs[i].fare })) : draft.legs.map(() => ({ road: draft.routes.toll ? draft.whole : 'same', fare: null })));
+const legTimes = (draft, route) => (route.legs && draft.split ? route.legs.map((l) => l.time) : scaleLegs(draft.legs, route.time));
+
+export function schedule(draft, from = draft.base.departAt ?? Date.now()) {
+  const times = arrivals(legTimes(draft, pickedRoute(draft)), from);
   const rows = draft.sequence.map((i, k) => ({ stop: draft.base.stops[i], arrival: times[k], late: lateMinutes(draft.base.stops[i].due, times[k]) }));
   return { rows, finish: draft.base.end && { place: draft.base.end, arrival: times.at(-1) } };
 }
@@ -205,13 +242,13 @@ export function startPlanned(day) {
 }
 
 // 확정한 경로를 저장할 모양으로 바꾼다. 다른 날의 경로는 날짜별로 따로 둔다.
-export function confirmPlan(draft, option) {
-  const route = draft.routes[option];
+export function confirmPlan(draft) {
+  const route = pickedRoute(draft);
   const { departAt, ahead } = draft.base;
   const plan = {
-    day: draft.base.day, stops: draft.sequence.map((i) => draft.base.stops[i].id), legs: scaleLegs(draft.legs, route.time),
+    day: draft.base.day, stops: draft.sequence.map((i) => draft.base.stops[i].id), legs: legTimes(draft, route), roads: roadsOf(draft, route),
     anchor: departAt ?? Date.now(), line: route.line.map(([a, b]) => [+a.toFixed(5), +b.toFixed(5)]), start: draft.base.start, end: draft.base.end,
-    total: draft.sequence.length, option, stale: false, practice: draft.practice, undo: null,
+    total: draft.sequence.length, stale: false, practice: draft.practice, undo: null,
     sum: { time: route.time, distance: route.distance, fare: route.fare },
   };
   for (const old of Object.keys(state.plans)) if (old < dayKey()) delete state.plans[old];
@@ -227,10 +264,10 @@ export function remaining(plan = state.plan) {
   if (!plan) return [];
   const all = new Map(stopsOf(plan.day).map((s) => [s.id, s]));
   const times = arrivals(plan.legs, plan.anchor);
-  return plan.stops.map((id, i) => ({ stop: all.get(id), arrival: times[i], late: lateMinutes(all.get(id)?.due, times[i]) })).filter((r) => r.stop);
+  return plan.stops.map((id, i) => ({ stop: all.get(id), arrival: times[i], late: lateMinutes(all.get(id)?.due, times[i]), way: plan.roads?.[i] })).filter((r) => r.stop);
 }
 
 // 진행 중인 경로의 최종 도착지와 도착 예정 시간
 export function finish(plan = state.plan) {
-  return plan?.end ? { place: plan.end, arrival: arrivals(plan.legs, plan.anchor).at(-1) } : null;
+  return plan?.end ? { place: plan.end, arrival: arrivals(plan.legs, plan.anchor).at(-1), way: plan.roads?.at(-1) } : null;
 }

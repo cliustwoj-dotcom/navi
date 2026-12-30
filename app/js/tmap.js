@@ -129,6 +129,23 @@ export async function roadDistance(key, from, to) {
 const two = (v) => String(v).padStart(2, '0');
 const stamp = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}${two(d.getHours())}${two(d.getMinutes())}`;
 
+// 응답의 선(LineString)은 구간마다 하나씩이고 그 구간의 시간, 거리, 통행료가 들어 있다. 하나라도 빠지면 null(구간별로 나눌 수 없음).
+function readLegs(features, count) {
+  const legs = Array.from({ length: count }, () => null);
+  for (const { geometry, properties: p } of features) {
+    if (geometry?.type !== 'LineString') continue;
+    const i = Number(p?.index) - 1;
+    const [time, distance] = [p?.time, p?.distance].map((v) => (v == null || v === '' ? NaN : Number(v)));
+    if (!(i in legs) || !Number.isFinite(time) || !Number.isFinite(distance)) return null;
+    const leg = (legs[i] ??= { time: 0, distance: 0, fare: 0, line: [] });
+    leg.time += time;
+    leg.distance += distance;
+    leg.fare += Number(p.Fare ?? p.fare) || 0;
+    leg.line.push(...geometry.coordinates.map(([lon, lat]) => [lat, lon]));
+  }
+  return legs.includes(null) ? null : legs;
+}
+
 // option: '1' 무료도로 우선, '2' 최소 시간
 export async function routeThrough(key, points, option, vehicle, now) {
   const [start, end] = [points[0], points.at(-1)];
@@ -159,6 +176,7 @@ export async function routeThrough(key, points, option, vehicle, now) {
     distance: Number(p.totalDistance),
     fare: Number(p.totalFare) || 0,
     noTruck,
+    legs: readLegs(data.features ?? [], points.length - 1),
     line: (data.features ?? []).filter((f) => f.geometry?.type === 'LineString').flatMap((f) => f.geometry.coordinates.map(([lon, lat]) => [lat, lon])),
   };
 }

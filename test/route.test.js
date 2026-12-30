@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { compareRoutes, confirmPlan, fillDistances, findOrders, pickupDistance, remaining, setStart, startPlanned } from '../app/js/route.js';
+import { compareRoutes, confirmPlan, fillDistances, findOrders, pickedRoute, pickupDistance, schedule, setMode, remaining, setStart, startPlanned } from '../app/js/route.js';
 import { dayKey, setKey, state } from '../app/js/store.js';
 
 const place = (name, lat) => ({ name, lat, lon: 126.9 });
@@ -96,7 +96,7 @@ test('다른 날의 경로는 그날 출발 시간으로 짜고, 오늘 운행�
   const base = await findOrders(next, state.garage, { departAt, ahead: true });
   assert.equal(base.start.name, '차고지');
   const draft = await compareRoutes(base, base.orders.best);
-  confirmPlan(draft, 'free');
+  confirmPlan(draft);
   assert.equal(state.plan, running);
   assert.equal(state.plans[next].anchor, departAt);
   assert.ok(remaining(state.plans[next])[0].arrival > departAt);
@@ -106,4 +106,52 @@ test('다른 날의 경로는 그날 출발 시간으로 짜고, 오늘 운행�
   assert.ok(Math.abs(state.plan.anchor - Date.now()) < 1000);
   state.plan = null;
   state.garage = null;
+});
+
+test('무료와 유료를 구간마다 기준 시간으로 고르고, 바꾸면 시간과 통행료가 따라 바뀐다', async () => {
+  const original = globalThis.fetch;
+  // 구간별 [무료 분, 유료 분, 유료 통행료]. 2분, 15분, 같은 길, 3분 빠름
+  const table = [[30, 28, 1000], [60, 45, 3200], [20, 20, 0], [40, 37, 1500]];
+  let broken = false;
+  globalThis.fetch = async (url, { body }) => {
+    const data = JSON.parse(body);
+    if (url.includes('/matrix')) return answer({ matrixRoutes: data.origins.flatMap((_, i) => data.origins.map((__, j) => ({ originIndex: i, destinationIndex: j, duration: 100 * Math.abs(i - j), distance: 5000 }))) });
+    const toll = data.searchOption === '2';
+    assert.equal(data.viaPoints.length, 3); // 같은 곳이 이어지는 배송은 한 번만 보낸다
+    const features = table.flatMap(([f, t, fare], i) => [{ geometry: { type: 'Point', coordinates: [0, 0] }, properties: { index: String(i + 1) } },
+      { geometry: { type: 'LineString', coordinates: [[126.9, 35 + i], [126.9, 36 + i]] }, properties: { index: String(i + 1), time: String((toll ? t : f) * 60), distance: '9000', ...(broken ? { time: '' } : {}), Fare: String(toll ? fare : 0) } }]);
+    return answer({ properties: { totalTime: String(table.reduce((a, r) => a + r[toll ? 1 : 0] * 60, 0)), totalDistance: '36000', totalFare: toll ? '5700' : '0' }, features });
+  };
+  setKey('test');
+  setStart(place('출발', 35));
+  try {
+    const spots = [35.1, 35.2, 35.2, 35.3];
+    state.orders = [{ id: 'o', date: day, createdAt: Date.now(), stops: spots.map((lat, i) => ({ id: `k${i}`, kind: i ? 'D' : 'P', place: place(`곳${i}`, lat), deadline: null, pos: null, photos: [] })) }];
+    const base = await findOrders(day, place('차고지', 35.4));
+    const draft = await compareRoutes(base, [0, 1, 2, 3]);
+    assert.deepEqual(draft.picks, ['free', 'toll', 'same', 'same', 'free']);
+    const sum = () => { const r = pickedRoute(draft); return [r.time / 60, r.fare]; };
+    assert.deepEqual(sum(), [135, 3200]);
+    draft.picks[4] = 'toll';
+    assert.deepEqual(sum(), [132, 4700]);
+    assert.equal(Math.round((schedule(draft, 0).finish.arrival) / 60000), 132);
+    setMode(draft, 'free');
+    assert.deepEqual(sum(), [150, 0]);
+    setMode(draft, 'toll');
+    assert.deepEqual(sum(), [130, 5700]);
+    setMode(draft, 'auto');
+    confirmPlan(draft);
+    assert.deepEqual(remaining().map((r) => [r.way.road, r.way.fare]), [['free', 0], ['toll', 3200], ['same', 0], ['same', 0]]);
+    // 구간별 값이 빠지면 전체 경로로 비교한다.
+    broken = true;
+    const whole = await compareRoutes(base, [0, 1, 2, 3]);
+    assert.equal(whole.split, false);
+    assert.equal(whole.whole, 'toll');
+    assert.equal(pickedRoute(whole).fare, 5700);
+  } finally {
+    globalThis.fetch = original;
+    setKey('');
+    setStart(null);
+    state.plan = null;
+  }
 });
