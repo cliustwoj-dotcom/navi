@@ -69,6 +69,34 @@ export function dropMap() {
   map?.remove();
   map = null;
 }
+// 가까운 번호끼리 겹치면 서로 밀어내서 모두 보이게 한다. at: 화면 위의 실제 자리, size: 지도 크기. 돌려주는 값은 번호를 그릴 자리.
+// 작은 지도(small)에서는 왼쪽 아래 "크게 보기"와 오른쪽 아래 출처 글자도 피한다.
+export function spread(at, size, small = false, gap = 29) {
+  const pos = at.map((p) => ({ ...p }));
+  const inside = at.map((p) => p.x >= 0 && p.y >= 0 && p.x <= size.x && p.y <= size.y);
+  for (let round = 0; round < 300; round++) {
+    let moved = false;
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) {
+      let dx = pos[j].x - pos[i].x;
+      let dy = pos[j].y - pos[i].y;
+      let far = Math.hypot(dx, dy);
+      if (far >= gap - 0.5) continue;
+      if (far < 0.01) { dx = Math.cos(i + j * 2.4); dy = Math.sin(i + j * 2.4); far = 1; }
+      const push = (gap - far) / 2;
+      pos[i].x -= (dx / far) * push; pos[i].y -= (dy / far) * push;
+      pos[j].x += (dx / far) * push; pos[j].y += (dy / far) * push;
+      moved = true;
+    }
+    pos.forEach((p, i) => {
+      if (!inside[i]) return;
+      p.x = Math.min(Math.max(p.x, 15), size.x - 15);
+      const floor = !small ? 15 : p.x < 105 ? 58 : p.x > size.x - 160 ? 38 : 15;
+      p.y = Math.min(Math.max(p.y, 15), size.y - floor);
+    });
+    if (!moved) break;
+  }
+  return pos;
+}
 // pins: [{ lat, lon, name, label, kind: 'P'|'D'|'me'|'end', off }]
 function makeMap(box, pins, line, big) {
   const L = window.L;
@@ -81,15 +109,33 @@ function makeMap(box, pins, line, big) {
     L.polyline(line, { color: '#fff', weight: 8, opacity: 0.9, interactive: false }).addTo(m);
     L.polyline(line, { color: '#3d9bff', weight: 4, interactive: false }).addTo(m);
   }
-  for (const p of pins) {
+  const marks = pins.map((p) => {
     const size = 28;
     const dot = h('div', { class: `pin ${p.kind}${p.off ? ' off' : ''}`, style: `width:${size}px;height:${size}px` }, p.label ? String(p.label) : '');
     const marker = L.marker([p.lat, p.lon], { icon: L.divIcon({ html: dot, className: '', iconSize: [size, size] }), interactive: big, keyboard: big, alt: p.name ?? '' }).addTo(m);
     if (big && p.name) marker.bindPopup(h('b', null, p.name));
-  }
+    return marker;
+  });
   const points = [...pins.map((p) => [p.lat, p.lon]), ...(line ?? [])];
   if (points.length) m.fitBounds(points, { padding: big ? [40, 40] : [28, 28], maxZoom: 15 });
   else m.setView([37.5665, 126.978], 11);
+  // 밀려난 번호는 가는 선과 점으로 실제 자리를 알려 준다. 확대하면 자리를 다시 잡는다.
+  const leads = L.layerGroup().addTo(m);
+  const place = () => {
+    leads.clearLayers();
+    const at = pins.map((p) => m.latLngToContainerPoint([p.lat, p.lon]));
+    spread(at.map(({ x, y }) => ({ x, y })), m.getSize(), !big).forEach((to, i) => {
+      const real = [pins[i].lat, pins[i].lon];
+      const shifted = Math.hypot(to.x - at[i].x, to.y - at[i].y) > 3;
+      const spot = shifted ? m.containerPointToLatLng([to.x, to.y]) : real;
+      marks[i].setLatLng(spot);
+      if (!shifted) return;
+      L.polyline([real, spot], { color: '#14181f', weight: 2, interactive: false }).addTo(leads);
+      L.circleMarker(real, { radius: 3.5, color: '#fff', weight: 1.5, fillColor: '#14181f', fillOpacity: 1, interactive: false }).addTo(leads);
+    });
+  };
+  place();
+  m.on('zoomend', place);
   return m;
 }
 
