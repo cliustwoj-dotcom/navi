@@ -564,10 +564,14 @@ const wayName = (way) => (way.road !== 'toll' ? '무료' : way.fare === 0 ? '빠
 const guideName = (way) => (way.road === 'toll' ? '최소시간' : '무료도로'); // TMAP 앱의 경로 이름
 const openTmap = (place, way) => tmapLink(place, navigator.userAgent, { road: way?.road, via: state.tmapVia, key: getKey() });
 const wayText = (way) => (!way || way.road === 'same' ? '' : `${wayName(way)}${way.fare ? ` ${won(way.fare)}` : ''}`);
+// 한 줄로 줄인 이름. 누르면 다 보인다.
+const nameOf = (name) => h('b', { class: 'name', onclick: (e) => e.currentTarget.classList.toggle('full') }, name);
 const placeRow = ({ no, look, name, info, time, late, side, below }) => h('div', { class: info || side ? 'at' : 'at one' },
   h('span', { class: `no ${look}` }, no),
-  h('div', { class: 'between' }, h('b', { class: 'name', onclick: (e) => e.currentTarget.classList.toggle('full') }, name), h('b', { class: late ? 'warn' : null }, clock(time))),
-  (info || side) && h('div', { class: 'between sub' }, h('span', null, info ?? ''), h('span', null, side || '')), below);
+  // 들를 곳은 "배송 1-2 7.9km"를 위에, 장소를 아래에 적는다. 출발지와 도착지는 장소만 있어서 위에 적는다.
+  info ? [h('div', { class: 'between' }, h('span', { class: 'sub' }, info), h('b', { class: late ? 'warn' : null }, clock(time))),
+    h('div', { class: 'between' }, nameOf(name), h('span', { class: 'sub' }, side || ''))]
+    : [h('div', { class: 'between' }, nameOf(name), h('b', null, clock(time))), side && h('div', { class: 'between sub' }, h('span'), h('span', null, side))], below);
 // leg(i): i번 구간의 { side: 오른쪽에 적을 것, below: 아래에 놓을 것 }. 없으면 확정한 경로에서 고른 길을 적는다.
 const stopRows = (rows, day, leg) => {
   const tag = nameTags(rows, day);
@@ -654,7 +658,7 @@ views.reorder = () => {
   return { view: [head('순서 바꾸기', 'compare'), h('div', { class: 'body' },
     h('p', { class: 'sub', style: 'padding-bottom:12px' }, '픽업보다 배송이 앞서는 순서로는 옮길 수 없어요.'),
     moved.map((id, i) => h('div', { class: 'item', style: 'min-height:66px' }, h('span', { class: 'no' }, String(i + 1)),
-      h('div', { class: 'grow' }, h('div', { class: 'b cut' }, at(id).place.name), h('div', { style: 'font-size:15px' }, tag(at(id)))),
+      h('div', { class: 'grow' }, h('div', { style: 'font-size:15px' }, tag(at(id))), h('div', { class: 'b cut' }, at(id).place.name)),
       h('div', { class: 'moves' }, move(i - 1, at(id).place.name, 'up'), move(i, at(id).place.name, 'down')))),
     h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('추천 순서로', '', () => { moved = draft.base.orders.best.slice(); render(); }),
       btn('다시 계산', 'main', () => {
@@ -699,7 +703,7 @@ views.drive = () => {
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}, 주문 ${stop.order.no}${turnOf(stop)[0]}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
-      h('div', { class: `place${stop.place.name.length > 9 ? ' long' : ''}` }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr),
+      h('div', { class: 'place' }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       vehicleSpec(plan.day).loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec(plan.day).height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
