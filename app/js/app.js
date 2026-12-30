@@ -497,10 +497,10 @@ views.compare = () => {
   const legBox = (i) => {
     if (!split) return null;
     const [f, t] = [free.legs[i], toll.legs[i]];
-    if (picks[i] === 'same') return f.distance > 0 && h('p', { class: 'leg-same' }, `여기까지 ${duration(f.time)}, ${f.fare ? `통행료 ${won(f.fare)}` : '통행료 없음'}`);
+    if (picks[i] === 'same') return f.distance > 0 && h('p', { class: 'leg-same' }, `${duration(f.time)}, ${f.fare ? `통행료 ${won(f.fare)}` : '통행료 없음'}`);
     const pick = (id, leg, name) => h('button', { type: 'button', class: 'pick leg', 'aria-pressed': String(picks[i] === id), 'aria-label': `${i + 1}번째 구간 ${name} ${duration(leg.time)} 통행료 ${won(leg.fare)}`,
       onclick: () => { picks[i] = id; board.mode = 'own'; keepScroll(); } }, h('b', null, `${name} ${duration(leg.time)}`), h('span', null, won(leg.fare)));
-    return h('div', { class: 'legs' }, h('p', { class: 'leg-same' }, '여기까지 오는 길'), pick('free', f, f.fare > 0 ? '무료 우선' : '무료'), pick('toll', t, t.fare > 0 ? '유료' : '빠른 길'));
+    return h('div', { class: 'legs' }, pick('free', f, f.fare > 0 ? '무료 우선' : '무료'), pick('toll', t, t.fare > 0 ? '유료' : '빠른 길'));
   };
   const sortCard = (id) => {
     const shown = board.routes[id] && pickedRoute(board.routes[id]);
