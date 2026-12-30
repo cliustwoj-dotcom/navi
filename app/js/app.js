@@ -671,7 +671,7 @@ views.car = () => {
     section('차 크기', v.custom ? null : '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
     section('유료도로 추천 기준', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], state.toll.limit, (value) => { state.toll.limit = value; }),
       h('p', { class: 'sub', style: 'padding-top:8px' }, `유료도로가 ${state.toll.limit}분 이상 빠르면 유료도로에, 아니면 무료도로에 "추천"을 붙여요.`)),
-    h('p', { class: 'note' }, '차 크기는 경로를 찾을 때 TMAP에 보내요.', h('br'), '길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 높이를 넣어 주세요. 짐 높이는 경로 비교 화면에서 그날그날 넣어요.'),
+    h('p', { class: 'note' }, '길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 높이를 넣어 주세요. 짐 높이는 경로 비교 화면에서 그날그날 넣어요.'),
     h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
 };
 const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];
