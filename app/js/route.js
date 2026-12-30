@@ -3,7 +3,7 @@ import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinute
 import { PRACTICE_START } from './places.js';
 import { solveRoute } from './solver.js';
 import { dayKey, getKey, ordersOn, save, state, vehicleSpec } from './store.js';
-import { freeRoad, roadDistance, routeThrough, roadMatrix } from './tmap.js';
+import { carRoad, roadDistance, routeThrough, roadMatrix } from './tmap.js';
 
 export const MAX_STOPS = 20;
 
@@ -55,14 +55,63 @@ async function findStart(ahead) {
   }
 }
 
-// 시간표는 하루 무료 횟수가 적다. 같은 장소들로 30분 안에 다시 찾으면 받아 둔 것을 쓴다.
-let lastRoad = null;
+// 시간표는 하루 무료 횟수가 적어, 받은 값을 두 곳씩 나누어 휴대폰에 남긴다. { '출발>도착': [초, m, 받은 시각] }
+// 30분 안에는 새로 받지 않는다. 배송을 마쳐 장소가 줄었거나 출발지가 300m 안에서 움직인 것도 같은 값으로 본다.
+const ROADS = 'navi.roads';
+const HALF_HOUR = 30 * 60000;
+let roads = null;
+const spot = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+function loadRoads() {
+  if (roads) return;
+  try { roads = JSON.parse(localStorage.getItem(ROADS)); } catch { /* 저장이 막힌 브라우저 */ }
+  if (!roads || typeof roads !== 'object') roads = {};
+}
+export function forgetRoads() {
+  roads = {};
+  recent.length = 0;
+  carLegs.clear();
+}
+function keepRoads(points, road) {
+  const now = Date.now();
+  for (const [id, v] of Object.entries(roads)) if (now - v[2] > 24 * 3600000) delete roads[id];
+  points.forEach((a, i) => points.forEach((b, j) => {
+    if (i !== j && road.time[i][j] != null) roads[`${spot(a)}>${spot(b)}`] = [road.time[i][j], road.distance[i][j], now];
+  }));
+  try { localStorage.setItem(ROADS, JSON.stringify(roads)); } catch { /* 이번에 열려 있는 동안만 쓴다 */ }
+}
+function knownRoads(points, age) {
+  const now = Date.now();
+  const read = (names) => {
+    const cells = names.map((a, i) => names.map((b, j) => {
+      if (i === j || a === b) return [0, 0];
+      const v = roads[`${a}>${b}`];
+      if (v && now - v[2] < age) return v;
+      return j ? [null, null] : [0, 0]; // 출발지로 돌아가는 값은 쓰지 않는다
+    }));
+    return { time: cells.map((row) => row.map((v) => v[0])), distance: cells.map((row) => row.map((v) => v[1])) };
+  };
+  const names = points.map(spot);
+  const near = [...new Set(Object.keys(roads).map((id) => id.split('>')[0]))].filter((id) => {
+    const [lat, lon] = id.split(',').map(Number);
+    return haversine(points[0], { lat, lon }) < 300;
+  });
+  const blanks = (r) => r.time.flat().filter((v) => v == null).length;
+  return [names[0], ...near].map((first) => read([first, ...names.slice(1)])).reduce((a, b) => (blanks(b) < blanks(a) ? b : a));
+}
 async function cachedMatrix(key, points) {
-  const id = JSON.stringify(points.map((p) => [p.lat, p.lon]));
-  if (lastRoad?.id === id && Date.now() - lastRoad.at < 30 * 60000) return lastRoad.road;
-  const road = await roadMatrix(key, points);
-  lastRoad = road.time.flat().includes(null) ? null : { id, road, at: Date.now() };
-  return road;
+  loadRoads();
+  const known = knownRoads(points, HALF_HOUR);
+  if (!known.time.flat().includes(null)) return known;
+  try {
+    const road = await roadMatrix(key, points);
+    keepRoads(points, road);
+    return road;
+  } catch (error) {
+    // 횟수를 다 썼으면 오늘 받아 둔 값이라도 쓴다. 절반도 모르면 직선거리로 정한다.
+    const old = knownRoads(points, 24 * 3600000);
+    if (error.status !== 429 || old.time.flat().filter((v) => v == null).length > (points.length * (points.length - 1)) / 2) throw error;
+    return old;
+  }
 }
 
 // ---- 픽업에서 각 배송 장소까지의 거리 ----
@@ -128,7 +177,11 @@ export async function findOrders(day, end, { departAt = null, ahead = false } = 
   if (key) {
     try {
       const road = await cachedMatrix(key, points);
-      matrix = road.time.map((row, i) => row.map((v, j) => v ?? rough[i][j]));
+      // 빠진 칸은 어림값으로 채우되, 아는 칸에서 본 실제 빠르기에 맞춘다.
+      let [real, guess] = [0, 0];
+      road.time.forEach((row, i) => row.forEach((v, j) => { if (v) { real += v; guess += rough[i][j]; } }));
+      const scale = real > 0 && guess > 0 ? real / guess : 1;
+      matrix = road.time.map((row, i) => row.map((v, j) => v ?? rough[i][j] * scale));
       distance = road.distance.map((row, i) => row.map((v, j) => v ?? straight[i][j]));
       gaps = road.time.flat().filter((v) => v == null).length;
       roughOrder = false;
@@ -170,17 +223,59 @@ function practiceRoutes(points, legs) {
   return { free: { ...total(free), legs: free }, toll: { ...total(toll), legs: toll } };
 }
 
+// 시간표로 어림한 전체 시간. 추천순의 실제 시간과 시간표의 차이만큼 맞춘다. 가까운순과 먼 거리순을 눌러 보기 전에 보여 준다.
+export function guessTime(base, sequence, known) {
+  const sum = (list) => {
+    const nodes = [0, ...list.map((i) => i + 1), ...(base.end ? [base.stops.length + 1] : [])];
+    return nodes.slice(1).reduce((t, node, i) => t + base.matrix[nodes[i]][node], 0);
+  };
+  const before = sum(known.sequence);
+  return sum(sequence) * (before > 0 ? pickedRoute(known).time / before : 1);
+}
+
 export const sameRoad = (a, b) => a.fare === b.fare && Math.abs(a.time - b.time) < 60 && Math.abs(a.distance - b.distance) < 100;
 
 // 무료우선 경로에 통행료가 남은 구간만 통행료 없는 길을 따로 받아 바꾼다. 못 받으면 원래 길을 그대로 쓴다. 같은 구간은 30분 동안 다시 묻지 않는다.
-const freeLegs = new Map();
-async function freeLeg(key, from, to) {
-  const id = [from.lat, from.lon, to.lat, to.lon].join();
-  const old = freeLegs.get(id);
-  if (old && Date.now() - old.at < 30 * 60000) return old.leg;
-  const leg = await freeRoad(key, from, to);
-  freeLegs.set(id, { leg, at: Date.now() });
+const carLegs = new Map();
+async function carLeg(key, from, to, toll = false) {
+  const id = [toll, spot(from), spot(to)].join();
+  const old = carLegs.get(id);
+  if (old && Date.now() - old.at < HALF_HOUR) return old.leg;
+  const leg = await carRoad(key, from, to, toll);
+  carLegs.set(id, { leg, at: Date.now() });
   return leg;
+}
+// 여러 곳 경로는 하루 100번뿐이다. 다 썼으면 하루 1,000번인 구간 길을 하나씩 받아 잇는다. 이 길은 승용차 기준이다.
+async function legByLeg(key, points, toll) {
+  const legs = [];
+  const todo = points.slice(1).map((_, i) => i);
+  let stopped = null;
+  const next = async () => {
+    for (let i = todo.shift(); i != null && !stopped; i = todo.shift()) {
+      try { legs[i] = await carLeg(key, points[i], points[i + 1], toll); } catch (error) { stopped = error; }
+    }
+  };
+  await Promise.all([next(), next(), next()]);
+  if (stopped) throw stopped;
+  return { ...total(legs), legs, noTruck: false };
+}
+// 5분 안에 같은 순서를 다시 찾으면 받아 둔 경로를 쓴다.
+const recent = [];
+async function routeFor(key, points, option, base) {
+  const car = vehicleSpec(base.day);
+  const id = JSON.stringify([option, base.departAt, car, points.slice(1).map(spot)]);
+  const old = recent.find((r) => r.id === id && Date.now() - r.at < 5 * 60000 && haversine(r.start, points[0]) < 200);
+  if (old) return { ...old.route };
+  let route;
+  try {
+    route = await routeThrough(key, points, option, car, new Date(base.departAt ?? Date.now()));
+  } catch (error) {
+    if (error.status !== 429) throw error;
+    route = await legByLeg(key, points, option === '2').catch(() => { throw error; });
+  }
+  recent.unshift({ id, start: points[0], route, at: Date.now() });
+  recent.length = Math.min(recent.length, 12);
+  return { ...route };
 }
 async function avoidTolls(key, route, points) {
   const todo = route.legs.map((l, i) => i).filter((i) => route.legs[i].fare > 0);
@@ -190,7 +285,7 @@ async function avoidTolls(key, route, points) {
   const next = async () => {
     for (let i = todo.shift(); i != null && !stopped; i = todo.shift()) {
       try {
-        const leg = await freeLeg(key, points[i], points[i + 1]);
+        const leg = await carLeg(key, points[i], points[i + 1]);
         if (leg.fare < legs[i].fare) legs[i] = leg;
       } catch (error) {
         if ([0, 401, 403, 429].includes(error.status)) stopped = true;
@@ -219,7 +314,7 @@ export async function compareRoutes(base, sequence) {
     if (distinct.length < 2) {
       routes.free = { ...STAY, legs: null };
     } else {
-      const [free, toll] = await Promise.allSettled(['1', '2'].map((option) => routeThrough(key, distinct, option, vehicleSpec(base.day), new Date(base.departAt ?? Date.now()))));
+      const [free, toll] = await Promise.allSettled(['1', '2'].map((option) => routeFor(key, distinct, option, base)));
       if (free.status === 'fulfilled') routes.free = free.value;
       else errors.free = free.reason.message;
       if (toll.status === 'fulfilled') routes.toll = toll.value;

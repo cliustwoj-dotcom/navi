@@ -60,6 +60,21 @@ export function save() {
   }
 }
 
+// 오늘 이 휴대폰에서 TMAP을 종류마다 몇 번 불렀는지. 무료 횟수가 얼마나 남았는지 어림하는 데만 쓴다.
+const USED = 'navi.used';
+export function usedToday() {
+  try {
+    const used = JSON.parse(localStorage.getItem(USED));
+    if (used?.day === dayKey()) return used;
+  } catch { /* 저장이 막혔거나 깨진 값 */ }
+  return { day: dayKey() };
+}
+export function countUse(kind) {
+  const used = usedToday();
+  used[kind] = (used[kind] ?? 0) + 1;
+  try { localStorage.setItem(USED, JSON.stringify(used)); } catch { /* 세지 못해도 쓰는 데는 문제없다 */ }
+}
+
 let secret = '';
 try { secret = localStorage.getItem(SECRET) ?? ''; } catch { /* 저장이 막힌 브라우저 */ }
 export const getKey = () => secret;

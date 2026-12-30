@@ -1,7 +1,7 @@
 import { PRACTICE_ADDR, PRACTICE_PLACES, PRACTICE_START } from './places.js';
 import { addressIn, haversine, pastedLines, pickupsFirst } from './plan.js';
-import { fastest, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
-import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
+import { fastest, guessTime, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
+import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec, usedToday } from './store.js';
 import { searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
@@ -581,27 +581,41 @@ function pickBest(mine) {
   draft = next;
   if (location.hash === '#compare') toast('더 빠른 순서를 찾아서 추천순을 바꿨어요.');
 }
+// 가까운순과 먼 거리순은 순서와 어림 시간만 구해 둔다. 실제 경로는 눌렀을 때 받아 TMAP 무료 횟수를 아낀다.
 async function fillBoard(mine) {
   for (const id of ['near', 'far']) {
     if (board !== mine || !draft) return;
-    if (mine.routes[id] || mine.failed[id]) continue;
+    if (mine.routes[id] || mine.failed[id] || mine.guess[id]) continue;
     await new Promise((resolve) => setTimeout(resolve, 30)); // 계산하기 전에 화면부터 보여준다
-    await fillSort(mine, id);
-    pickBest(mine);
+    try {
+      const sequence = (mine.base.orders[id] ??= mine.base.orderFor(id));
+      const { best } = mine.routes;
+      if (best.practice || best.sequence.join() === sequence.join()) await fillSort(mine, id);
+      else mine.guess[id] = guessTime(mine.base, sequence, best);
+    } catch (error) {
+      mine.failed[id] = error.message;
+    }
+    if (mine.routes[id]) pickBest(mine);
     refreshBoard(mine);
   }
 }
 const search = async () => {
   const base = await findOrders(trip?.day ?? workDay(), endPlace(), { departAt: departAt(), ahead: Boolean(trip) });
-  return { base, sort: 'best', mode: 'auto', failed: {}, routes: { best: await compareRoutes(base, base.orders.best) } };
+  return { base, sort: 'best', mode: 'auto', failed: {}, guess: {}, busy: null, routes: { best: await compareRoutes(base, base.orders.best) } };
 };
 async function pickSort(id) {
   const mine = board;
   if (!mine.routes[id]) {
-    if (!mine.failed[id]) return; // 아직 계산 중
+    if (mine.busy || (!mine.failed[id] && !mine.guess[id])) return; // 아직 계산 중
     delete mine.failed[id];
+    mine.busy = id;
     keepScroll();
     await fillSort(mine, id);
+    mine.busy = null;
+    if (board === mine && draft && mine.routes[id] && location.hash === '#compare') {
+      mine.sort = id;
+      draft = mine.routes[id];
+    }
     pickBest(mine);
     refreshBoard(mine);
     return;
@@ -675,7 +689,7 @@ views.compare = () => {
   const sortCard = (id) => {
     const shown = board.routes[id] && pickedRoute(board.routes[id]);
     return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(board.sort === id), onclick: () => pickSort(id) }, SORTS[id],
-      h('span', null, shown ? duration(shown.time) : board.failed[id] ? '다시 시도' : '계산 중'));
+      h('span', null, shown ? duration(shown.time) : board.busy === id ? '찾는 중' : board.failed[id] ? '다시 시도' : board.guess[id] ? `약 ${duration(board.guess[id])}` : '계산 중'));
   };
   // 화면과 큰 지도 양쪽에 나온다.
   const sortBar = () => h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard));
@@ -700,7 +714,7 @@ views.compare = () => {
         free && toll && h('p', { class: 'note' }, 'TMAP에서 구간별 시간을 받지 못해 전체 경로로 비교했어요.')],
       change !== 0 && h('p', { class: 'note b' }, `경로가 변경되어 ${duration(Math.abs(change) * 60)}이 ${change < 0 ? '줄었어요' : '늘었어요'}.`),
       route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 표지판을 꼭 확인하세요.'),
-      route.car && h('p', { class: 'note' }, '무료로 고른 구간에 승용차 기준 길이 있어요. 높이와 무게 제한 표지판을 꼭 확인하세요.'),
+      route.car && h('p', { class: 'note' }, '승용차 기준으로 찾은 구간이 있어요. 높이와 무게 제한 표지판을 꼭 확인하세요.'),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
       h('div', { class: 'stops' }, stopRows(rows, draft.base.day, legBox), end && endpointRow('끝', end.place, end.arrival, legBox(rows.length))),
       draft.practice && h('p', { class: 'sub', style: 'padding:8px 0;border-top:1px solid var(--line)' }, '연습용 어림값이라 실제 시간, 통행료와 달라요.'),
@@ -1083,6 +1097,11 @@ views.garage = () => {
     h('div', { class: 'foot' }, garage ? btn(settingUp ? '시작하기' : '확인', 'main', done) : btn(settingUp ? '나중에 등록하기' : '설정으로', '', done)))], after };
 };
 
+// 무료 요금제의 하루 횟수. 다른 휴대폰에서 같은 키로 쓴 것은 여기서 알 수 없다.
+const usedNote = () => {
+  const { matrix = 0, multi = 0, single = 0, search: found = 0 } = usedToday();
+  return section('오늘 이 휴대폰에서 쓴 횟수', '같은 키를 쓰는 다른 휴대폰의 횟수는 빠져 있어요.', h('p', null, `순서 시간표 ${matrix} / 20`, h('br'), `여러 곳 경로 ${multi} / 100`, h('br'), `구간 길 ${single} / 1,000`, h('br'), `주소 찾기 ${found}`));
+};
 views.key = () => {
   const input = h('input', { class: 'field', id: 'app-key', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: getKey() });
   const peek = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', onclick: () => {
@@ -1108,6 +1127,7 @@ views.key = () => {
   };
   return { view: [head('TMAP 키', state.setup ? 'settings' : 'car'), h('div', { class: 'body' },
     section('TMAP 이용 키', '실제 주소를 찾고 도로로 계산하려면 필요해요. 이 휴대폰에만 저장하고 TMAP에만 보내요.', h('label', { class: 'name', for: 'app-key' }, 'appKey'), input, peek), trouble,
+    getKey() && usedNote(),
     h('p', { class: 'note' }, '키는 ', h('a', { href: 'https://openapi.sk.com/', target: '_blank', rel: 'noopener' }, 'SK open API'), '에서 무료로 받을 수 있어요.'),
     h('div', { class: 'foot' }, btn('키 저장', 'main', async () => {
       // 복사할 때 섞인 빈칸, 줄바꿈, 따옴표, 보이지 않는 글자를 뺀다.

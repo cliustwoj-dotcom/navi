@@ -1,5 +1,6 @@
 // TMAP 연결. 이용 키는 이 휴대폰에서 TMAP 서버로만 보낸다.
 import { haversine, shortAddr } from './plan.js';
+import { countUse } from './store.js';
 
 const BASE = 'https://apis.openapi.sk.com/tmap';
 
@@ -11,7 +12,34 @@ export class TmapError extends Error {
   }
 }
 
-async function call(key, path, { query = {}, body } = {}) {
+// 하루 무료 횟수가 따로 정해진 종류
+const KINDS = { matrix: 'matrix', 'routes/routeSequential30': 'multi', routes: 'single' };
+const KIND_NAMES = { matrix: '순서 시간표', multi: '여러 곳 경로', single: '구간 길', search: '주소 찾기' };
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// 한꺼번에 몰아서 부르면 횟수가 남아 있어도 거절될 수 있어, 조금씩 띄워 부르고 거절되면 한 번만 쉬었다가 다시 부른다.
+const GAP = 120;
+let turn = 0;
+async function call(key, path, options) {
+  const kind = KINDS[path] ?? 'search';
+  for (let retry = false; ; retry = true) {
+    const at = Math.max(Date.now(), turn);
+    turn = at + GAP;
+    if (at > Date.now()) await pause(at - Date.now());
+    countUse(kind);
+    try {
+      return await send(key, path, options);
+    } catch (error) {
+      if (error.status !== 429) throw error;
+      const over = /QUOTA/i.test(error.code);
+      if (!over && !retry) {
+        await pause(1100);
+        continue;
+      }
+      throw new TmapError(over ? `오늘 쓸 수 있는 TMAP 무료 횟수(${KIND_NAMES[kind]})를 다 썼어요.` : `TMAP이 요청을 받지 않았어요. 오늘 무료 횟수(${KIND_NAMES[kind]})를 다 썼을 수 있어요.`, 429, error.code);
+    }
+  }
+}
+async function send(key, path, { query = {}, body } = {}) {
   const url = `${BASE}/${path}?${new URLSearchParams({ version: '1', ...query })}`;
   const headers = { appKey: key, Accept: 'application/json' };
   if (body) headers['Content-Type'] = 'application/json';
@@ -23,12 +51,15 @@ async function call(key, path, { query = {}, body } = {}) {
   }
   if (response.status === 204) return null;
   if (response.ok) return response.json();
-  if (response.status === 401 || response.status === 403) {
+  if ([401, 403, 429].includes(response.status)) {
     // TMAP이 알려 준 오류 이름만 남긴다. 원인을 가리는 데 쓴다.
-    const code = await response.json().then((d) => d?.error?.code ?? d?.error?.id, () => '');
-    throw new TmapError('TMAP 키가 맞지 않거나 이용 신청이 안 된 상태예요. 설정에서 확인해 주세요.', response.status, String(code ?? '').slice(0, 60));
+    let code = '';
+    try {
+      const { error } = await response.json();
+      code = String(error?.code ?? error?.id ?? '').slice(0, 60);
+    } catch { /* 이름 없이 거절한 경우 */ }
+    throw new TmapError('TMAP 키가 맞지 않거나 이용 신청이 안 된 상태예요. 설정에서 확인해 주세요.', response.status, code);
   }
-  if (response.status === 429) throw new TmapError('오늘 쓸 수 있는 TMAP 무료 횟수를 다 썼어요.', 429);
   throw new TmapError(`TMAP에서 오류가 났어요 (${response.status}).`, response.status);
 }
 
@@ -141,16 +172,17 @@ const stamp = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate(
 // 응답의 선(LineString)은 구간마다 하나씩이고 그 구간의 시간, 거리, 통행료가 들어 있다. 하나라도 빠지면 null(구간별로 나눌 수 없음).
 // 두 곳 사이의 통행료 없는 길. 여러 곳 경로의 무료우선은 실제로 통행료가 나오는 길을 자주 주어서, 그런 구간만 따로 묻는다.
 // 이 기능은 차 크기를 받지 않아 승용차 기준 길이다.
-export async function freeRoad(key, from, to) {
+// toll: 통행료가 있어도 가장 빠른 길
+export async function carRoad(key, from, to, toll = false) {
   const data = await call(key, 'routes', { body: {
-    reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', searchOption: '1', tollgateFareOption: 8, carType: 1, trafficInfo: 'N',
+    reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', ...(toll ? { searchOption: '2' } : { searchOption: '1', tollgateFareOption: 8 }), carType: 1, trafficInfo: 'N',
     startName: encodeURIComponent('출발'), startX: String(from.lon), startY: String(from.lat), endName: encodeURIComponent('도착'), endX: String(to.lon), endY: String(to.lat),
   } });
   const features = data?.features ?? [];
   const p = features.find((f) => f.properties?.totalTime != null)?.properties;
   const line = features.filter((f) => f.geometry?.type === 'LineString').flatMap((f) => f.geometry.coordinates.map(([lon, lat]) => [lat, lon]));
   const [time, distance, fare] = [p?.totalTime, p?.totalDistance, p?.totalFare].map(Number);
-  if (!(time > 0) || !(distance > 0) || !(fare >= 0) || line.length < 2) throw new TmapError('무료도로 결과가 비어 있어요.', 200);
+  if (!(time > 0) || !(distance > 0) || !(fare >= 0) || line.length < 2) throw new TmapError('구간 길 결과가 비어 있어요.', 200);
   return { time, distance, fare, line, car: true };
 }
 function readLegs(features, count) {
