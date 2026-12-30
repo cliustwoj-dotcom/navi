@@ -1,5 +1,5 @@
 import { PRACTICE_ADDR, PRACTICE_PLACES } from './places.js';
-import { pickupsFirst, tollTip } from './plan.js';
+import { pickupsFirst } from './plan.js';
 import { fastest, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
 import { searchPlaces, tmapLink } from './tmap.js';
@@ -443,12 +443,8 @@ function findStartPlace() {
   go('search');
 }
 
-const SORTS = {
-  best: ['추천순', '도착 시간을 최대한 지키면서, 전체가 가장 빨리 끝나는 순서예요.'],
-  near: ['가까운순', '출발지에서 가장 가까운 배송부터 시작해, 나머지를 가장 빨리 도는 순서예요.'],
-  far: ['먼 거리순', '도착지에서 가장 먼 배송부터 시작해, 나머지를 가장 빨리 도는 순서예요.'],
-  manual: ['직접', '직접 바꾼 순서예요.'],
-};
+// 추천순: 도착 시간을 지키면서 전체가 가장 빨리 끝난다. 가까운순: 출발지에서 가장 가까운 배송부터. 먼 거리순: 도착지에서 가장 먼 배송부터.
+const SORTS = { best: '추천순', near: '가까운순', far: '먼 거리순', manual: '직접' };
 views.compare = () => {
   if (!draft) return { view: [head('경로 비교', 'home'), waiting('가장 좋은 순서를 찾고 있어요')], after: () => work(search) };
   const box = mapBox(170);
@@ -486,25 +482,23 @@ views.compare = () => {
       h('span', null, duration(r.time)), h('span', null, won(r.fare)));
   };
   const roads = () => [
-    h('div', { class: 'panel between b' }, h('span', { style: 'font-size:20px' }, `${duration(route.time)}, ${km(route.distance)}`), h('span', null, `통행료 ${won(route.fare)}`)),
-    allSame ? h('p', { class: 'note' }, `모든 구간에서 무료와 유료가 같은 길이에요.${route.fare ? ' 통행료가 없는 길은 받지 못했어요.' : ''}`)
-      : [h('div', { class: 'sorts', role: 'group', 'aria-label': '도로 한 번에 고르기', style: 'margin-top:10px' }, [['auto', '구간별 추천'], ['toll', '가장 빠르게']].map(modeCard)),
-        h('p', { class: 'sub', style: 'padding-top:8px' }, `구간별 추천은 유료도로가 ${state.toll.limit}분 이상 빠른 구간만 유료로 골라요. 아래에서 구간마다 눌러 바꿀 수 있어요.`)],
-    draft.practice && h('p', { class: 'note' }, '연습용 어림값이에요. 유료도로 시간과 통행료는 지어낸 값이라 실제와 달라요.'),
+    !allSame && h('div', { class: 'sorts', role: 'group', 'aria-label': '도로 한 번에 고르기', style: 'margin-top:10px' }, [['auto', '구간별 추천'], ['toll', '가장 빠르게']].map(modeCard)),
+    h('div', { class: 'between b sum' }, h('span', null, `${duration(route.time)}, ${km(route.distance)}`), h('span', null, `통행료 ${won(route.fare)}`)),
+    allSame && route.fare > 0 && h('p', { class: 'note' }, '통행료가 없는 길은 받지 못했어요.'),
     !allSame && picks.some((p, i) => p === 'free' && route.legs[i].fare > 0) && h('p', { class: 'note' }, '무료로 골라도 통행료가 나오는 구간이 있어요. TMAP이 통행료 없는 길을 주지 않은 구간이에요.'),
   ];
-  // 한 구간의 무료, 유료 단추. 그 구간이 끝나는 장소 바로 아래에 놓는다.
+  // 한 구간의 무료, 유료 단추. 그 구간이 끝나는 장소 아래에 놓는다. 길이 하나면 걸리는 시간만 적는다.
   const legBox = (i) => {
     if (!split) return null;
     const [f, t] = [free.legs[i], toll.legs[i]];
-    if (picks[i] === 'same') return f.distance > 0 && h('p', { class: 'leg-same' }, `${duration(f.time)}, ${f.fare ? `통행료 ${won(f.fare)}` : '통행료 없음'}`);
-    const pick = (id, leg, name) => h('button', { type: 'button', class: 'pick leg', 'aria-pressed': String(picks[i] === id), 'aria-label': `${i + 1}번째 구간 ${name} ${duration(leg.time)} 통행료 ${won(leg.fare)}`,
-      onclick: () => { picks[i] = id; board.mode = 'own'; keepScroll(); } }, h('b', null, `${name} ${duration(leg.time)}`), h('span', null, won(leg.fare)));
-    return h('div', { class: 'legs' }, pick('free', f, f.fare > 0 ? '무료 우선' : '무료'), pick('toll', t, t.fare > 0 ? '유료' : '빠른 길'));
+    if (picks[i] === 'same') return { side: f.distance > 0 && `${duration(f.time)}${f.fare ? `, 통행료 ${won(f.fare)}` : ''}` };
+    const pick = (id, leg, name) => h('button', { type: 'button', class: 'leg', 'aria-pressed': String(picks[i] === id), 'aria-label': `${i + 1}번째 구간 ${name} ${duration(leg.time)} 통행료 ${won(leg.fare)}`,
+      onclick: () => { picks[i] = id; board.mode = 'own'; keepScroll(); } }, `${name} ${duration(leg.time)}${leg.fare ? `, ${won(leg.fare)}` : ''}`);
+    return { below: h('div', { class: 'seg' }, pick('free', f, f.fare > 0 ? '무료 우선' : '무료'), pick('toll', t, t.fare > 0 ? '유료' : '빠른 길')) };
   };
   const sortCard = (id) => {
     const shown = board.routes[id] && pickedRoute(board.routes[id]);
-    return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(board.sort === id), onclick: () => pickSort(id) }, SORTS[id][0],
+    return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(board.sort === id), onclick: () => pickSort(id) }, SORTS[id],
       h('span', null, shown ? duration(shown.time) : board.failed[id] ? '다시 시도' : '계산 중'), h('span', null, shown ? km(shown.distance) : ''));
   };
   // 화면과 큰 지도 양쪽에 나온다.
@@ -524,22 +518,19 @@ views.compare = () => {
       LOAD_HEIGHT && (car.loaded ? h('p', { class: 'note warn', style: 'margin-bottom:14px' }, `짐까지 ${meters(car.height)}예요. TMAP 앱의 차량 정보에도 이 높이를 넣어 주세요.`, h('br'), '낮은 굴다리와 지하주차장은 입구의 높이 표지판을 꼭 확인하세요.')
         : h('p', { class: 'note', style: 'margin-bottom:14px' }, `${ahead ? '그날' : '오늘'} 짐이 차보다 높으면 "짐 높이 변경"을 눌러 주세요.`, h('br'), '낮은 굴다리도 조심하세요.')),
       sortBar(),
-      h('p', { class: 'sub', style: 'padding:8px 0 14px' }, board.sort === 'far' && !draft.base.end ? SORTS.far[1].replace('도착지', '출발지') : SORTS[board.sort][1],
-        board.sort === 'far' && !draft.base.end && ' 도착지를 정하면 도착지 기준으로 바뀌어요.'),
-      split ? roads() : [h('div', { class: 'routes' }, ['free', 'toll'].map(card)),
+      split ? roads() : [h('div', { class: 'routes', style: 'margin-top:12px' }, ['free', 'toll'].map(card)),
         allSame ? h('p', { class: 'note' }, `TMAP이 두 가지 모두 같은 길을 알려 줬어요.${free.fare ? ' 통행료가 없는 길은 받지 못했어요.' : ''}`)
           : free?.fare > 0 && h('p', { class: 'note' }, `무료도로를 먼저 찾았지만 통행료 ${won(free.fare)} 구간이 들어 있어요.`),
         free && toll && h('p', { class: 'note' }, 'TMAP에서 구간별 시간을 받지 못해 전체 경로로 비교했어요.')],
       old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
       route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 표지판을 꼭 확인하세요.'),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
-      h('div', { style: 'margin-top:12px' }, endpointRow('출', '출발', draft.base.start, leaveAt), stopRows(rows, 0, legBox), finishRow(end) && [finishRow(end), legBox(rows.length)]),
-      h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding:8px 0 4px' }, draft.practice ? '배송 장소 옆 km는 픽업 장소에서 잰 연습용 어림값이에요.' : '배송 장소 옆 km는 픽업 장소에서 그 배송 장소까지 TMAP 추천 경로로 바로 갈 때의 도로 거리예요.', ' 도착 시간은 운전 시간만 계산했어요.'),
+      h('div', { class: 'stops' }, stopRows(rows, draft.base.day, legBox), end && endpointRow('끝', '도착', end.place, end.arrival, legBox(rows.length))),
+      draft.practice && h('p', { class: 'sub', style: 'padding:8px 0;border-top:1px solid var(--line)' }, '연습용 어림값이라 실제 시간, 통행료와 달라요.'),
       kms.some((k) => k.failed) && h('div', { class: 'note warn between' }, `거리를 받지 못한 배송이 ${kms.filter((k) => k.failed).length}곳 있어요. ${kms.find((k) => k.failed).failed}`, link('다시 받기', () => { const mine = board; toast('거리를 다시 받고 있어요.'); fillKm(mine); })),
       ahead && h('p', { class: 'note' }, '미리 보는 경로예요. 이동 시간은 그날 교통에 따라 달라질 수 있으니, 출발하기 전에 한 번 더 탐색해 주세요.'),
       !draft.practice && draft.base.roughOrder && h('p', { class: 'note' }, `도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요. ${draft.base.why}`),
       draft.base.gaps > 0 && h('p', { class: 'note' }, '일부 구간은 도로 시간을 받지 못해 직선거리로 어림했어요. 순서가 조금 달라질 수 있어요.'),
-      h('div', { class: 'note between' }, `통행료 팁: ${tollTip(leaveAt)}`, link('보기', () => go('tips'))),
       h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn(ahead ? '이 경로로 저장' : '이 경로로 확정', 'main', confirm)))),
   ];
   return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me', label: '출' }, ...pinsOf(rows), ...finishPin(end)], route.line, sortBar) };
@@ -547,20 +538,41 @@ views.compare = () => {
 // 픽업에서 잰 도로 거리. 못 받았으면 어림값 대신 못 받았다고 적는다.
 const kmTag = (stop) => {
   const d = pickupDistance(stop);
-  return d && h('span', { class: `sub b${d.failed ? ' warn' : ''}`, style: 'white-space:nowrap' }, d.m != null ? ` ${km(d.m)}` : d.failed ? ' 거리 못 받음' : ' 거리 확인 중');
+  return d && (d.failed ? [', ', h('b', { class: 'warn' }, '거리 못 받음')] : d.m != null ? `, 픽업에서 ${km(d.m)}` : ', 거리 확인 중');
+};
+// 들르는 순서로 그 주문의 몇 번째 배송인지 센다. 이미 끝낸 배송은 앞에 있던 것으로 친다. of: 그 주문의 배송 수
+const turnIn = (rows, day) => {
+  const all = stopsOf(day).filter((s) => s.kind === 'D');
+  return (stop) => {
+    const mine = all.filter((s) => s.orderId === stop.orderId);
+    const done = mine.filter((s) => s.doneAt).length;
+    return { of: mine.length, turn: done + rows.filter((r) => r.stop.kind === 'D' && r.stop.orderId === stop.orderId).findIndex((r) => r.stop.id === stop.id) + 1 };
+  };
+};
+// "픽업 1", "배송 1-2". 배송이 한 곳뿐인 주문은 "배송 1"
+const nameTags = (rows, day) => {
+  const count = turnIn(rows, day);
+  return (stop) => {
+    const { of, turn } = count(stop);
+    return h('b', { class: stop.kind }, `${KIND[stop.kind]} ${stop.order.no}${stop.kind === 'D' && of > 1 ? `-${turn}` : ''}`);
+  };
 };
 // 확정한 뒤에는 그 구간에서 고른 길을 적는다.
 const wayName = (way) => (way.road !== 'toll' ? '무료' : way.fare === 0 ? '빠른 길' : '유료');
 const guideName = (way) => (way.road === 'toll' ? '최소시간' : '무료도로'); // TMAP 앱의 경로 이름
 const openTmap = (place, way) => tmapLink(place, navigator.userAgent, { road: way?.road, via: state.tmapVia, key: getKey() });
 const wayText = (way) => (!way || way.road === 'same' ? '' : `${wayName(way)}${way.fare ? ` ${won(way.fare)}` : ''}`);
-const stopRows = (rows, offset = 0, below = () => null) => rows.map((r, i) => [h('div', { class: 'item', style: 'min-height:42px;padding:5px 0' },
-  h('span', { class: 'no' }, String(i + 1 + offset)), kind(r.stop.kind), h('span', { class: 'grow' }, r.stop.place.name, kmTag(r.stop), wayText(r.way) && h('small', null, `이 구간 ${wayText(r.way)}`)),
-  h('span', { class: 'sub', style: 'flex:none' }, `주문 ${r.stop.order.no}`), h('span', { class: `time${r.late ? ' warn' : ''}` }, clock(r.arrival))), below(i)]);
+const placeRow = ({ no, look, name, info, time, late, side, below }) => h('div', { class: 'at' },
+  h('span', { class: `no ${look}` }, no), h('b', { class: 'grow' }, name), h('b', { class: late ? 'warn' : null }, clock(time)),
+  h('span', { class: 'sub' }, info), h('span', { class: 'sub side' }, side || ''), below);
+// leg(i): i번 구간의 { side: 오른쪽에 적을 것, below: 아래에 놓을 것 }. 없으면 확정한 경로에서 고른 길을 적는다.
+const stopRows = (rows, day, leg) => {
+  const tag = nameTags(rows, day);
+  return rows.map((r, i) => placeRow({ no: String(i + 1), look: r.stop.kind, name: r.stop.place.name, info: [tag(r.stop), kmTag(r.stop)].flat(), time: r.arrival, late: r.late, ...(leg ? leg(i) : { side: wayText(r.way) }) }));
+};
 const endpointName = (place) => (isGarage(place) ? `차고지 (${place.name})` : place.name);
-const endpointRow = (no, title, place, time, way) => h('div', { class: 'item', style: 'min-height:42px;padding:5px 0' },
-  h('span', { class: 'no' }, no), h('span', { class: 'kind' }, title), h('span', { class: 'grow' }, endpointName(place), wayText(way) && h('small', null, `이 구간 ${wayText(way)}`)), h('span', { class: 'time' }, clock(time)));
-const finishRow = (f) => f && endpointRow('끝', '도착', f.place, f.arrival, f.way);
+const endpointRow = (no, title, place, time, extra) => placeRow({ no, look: 'me', name: endpointName(place), info: title, time, ...extra });
+const finishRow = (f) => f && endpointRow('끝', '도착', f.place, f.arrival, { side: wayText(f.way) });
 const finishPin = (f) => (f ? [{ ...f.place, kind: 'end', label: '끝' }] : []);
 
 // 출발지와 도착지 바꾸기. 바꾸면 처음부터 다시 탐색한다.
@@ -615,7 +627,7 @@ views.planned = () => {
   return { view: [head(`${isToday ? '오늘' : dateText(day)} 계획`, 'home'), box, h('div', { class: 'body', style: 'padding-top:14px' },
     h('div', { class: 'between b' }, h('span', null, `${duration(plan.sum.time)}, ${km(plan.sum.distance)}`), h('span', null, `통행료 ${won(plan.sum.fare)}${plan.practice ? ' (연습용)' : ''}`)),
     (plan.stale || added > 0) && h('p', { class: 'note warn' }, added ? `이 경로에 없는 곳이 ${added}곳 있어요. 다시 탐색해 주세요.` : '주문이 바뀌었어요. 다시 탐색해 주세요.'),
-    h('div', { style: 'margin-top:12px' }, endpointRow('출', '출발', plan.start, new Date(plan.anchor)), stopRows(rows), finishRow(finish(plan))),
+    h('div', { class: 'stops', style: 'margin-top:12px' }, endpointRow('출', '출발', plan.start, new Date(plan.anchor)), stopRows(rows, day), finishRow(finish(plan))),
     h('p', { class: 'note' }, isToday ? '계획할 때 받은 시간이에요. "경로 다시 탐색"을 누르면 지금 교통으로 다시 계산해요.' : '그날 이 화면에서 바로 출발하거나, 지금 교통으로 다시 탐색할 수 있어요.'),
     h('div', { class: 'foot' }, isToday && btn('이 경로로 출발', 'go', () => { startPlanned(day); persist(); go('drive'); }, { disabled: !rows.length }),
       btn('경로 다시 탐색', isToday ? '' : 'main', () => startSearch(day))))],
@@ -630,10 +642,11 @@ views.reorder = () => {
   const swapped = (i) => { const next = moved.slice(); [next[i], next[i + 1]] = [next[i + 1], next[i]]; return next; };
   const can = (i) => i >= 0 && i < moved.length - 1 && pickupsFirst(swapped(i).map(at));
   const move = (i, name, dir) => h('button', { type: 'button', 'aria-label': `${name} ${dir === 'up' ? '위로' : '아래로'}`, disabled: !can(i), onclick: () => { moved = swapped(i); keepScroll(); } }, icon(dir));
+  const tag = nameTags(moved.map((i) => ({ stop: at(i) })), draft.base.day);
   return { view: [head('순서 바꾸기', 'compare'), h('div', { class: 'body' },
     h('p', { class: 'sub', style: 'padding-bottom:12px' }, '픽업보다 배송이 앞서는 순서로는 옮길 수 없어요.'),
     moved.map((id, i) => h('div', { class: 'item', style: 'min-height:66px' }, h('span', { class: 'no' }, String(i + 1)),
-      h('div', { class: 'grow' }, h('div', { class: 'b' }, at(id).place.name), h('div', { class: `b ${at(id).kind}`, style: 'font-size:15px' }, `${KIND[at(id).kind]}, 주문 ${at(id).order.no}`)),
+      h('div', { class: 'grow' }, h('div', { class: 'b' }, at(id).place.name), h('div', { style: 'font-size:15px' }, tag(at(id)))),
       h('div', { class: 'moves' }, move(i - 1, at(id).place.name, 'up'), move(i, at(id).place.name, 'down')))),
     h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('추천 순서로', '', () => { moved = draft.base.orders.best.slice(); render(); }),
       btn('다시 계산', 'main', () => {
@@ -663,12 +676,11 @@ views.drive = () => {
   const all = stopsOf(plan.day);
   const loaded = [...new Set(all.filter((s) => s.kind === 'D' && !s.doneAt && all.some((p) => p.orderId === s.orderId && p.kind === 'P' && p.doneAt)).map((s) => s.order.no))];
   // 들르는 순서로 그 주문의 몇 번째 배송인지. 배송이 한 곳뿐이면 적지 않는다.
+  const count = turnIn(rows, plan.day);
   const turnOf = (s) => {
-    const mine = all.filter((x) => x.kind === 'D' && x.orderId === s.orderId);
-    if (mine.length < 2) return ['', ''];
-    if (s.kind === 'P') return [` (배송 ${mine.length}곳)`, ''];
-    const before = mine.filter((x) => x.doneAt).length + rows.slice(0, rows.findIndex((r) => r.stop.id === s.id)).filter((r) => mine.some((x) => x.id === r.stop.id)).length;
-    return [` (${mine.length}곳 중 ${before + 1}번째)`, `-${before + 1}`];
+    const { of, turn } = count(s);
+    if (of < 2) return ['', ''];
+    return s.kind === 'P' ? [` (배송 ${of}곳)`, ''] : [` (${of}곳 중 ${turn}번째)`, `-${turn}`];
   };
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
   const box = mapBox(220);
@@ -738,7 +750,7 @@ function finished(plan) {
 views.list = () => {
   if (!state.plan) return views.home();
   const rows = remaining();
-  return { view: [head('전체 순서', 'drive'), h('div', { class: 'body' }, stopRows(rows), finishRow(finish()),
+  return { view: [head('전체 순서', 'drive'), h('div', { class: 'body' }, h('div', { class: 'stops' }, stopRows(rows, state.plan.day), finishRow(finish())),
     h('div', { class: 'foot' }, btn('지금 위치에서 다시 탐색', '', () => startSearch())))] };
 };
 async function addPhoto(id, file) {
