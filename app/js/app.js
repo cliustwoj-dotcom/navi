@@ -166,40 +166,39 @@ views.order = () => {
   const ready = pickup.place && drops.some((s) => s.place);
   const searchable = order.date >= workDay() && order.stops.some((s) => !s.doneAt);
   const remove = (stop) => { order.stops.splice(order.stops.indexOf(stop), 1); keepScroll(); };
-  // 정해 둔 것만 한 줄로 보여 주고, 바꾸는 단추는 장소를 눌렀을 때 뜨는 창에 모은다.
-  const setText = (stop) => [stop.deadline && `${stop.deadline}까지`, POS[stop.pos], stop.memo && `메모: ${stop.memo}`].filter(Boolean).join(', ');
-  const stopRow = (stop) => {
-    if (!stop.place) return h('button', { type: 'button', class: `slot ${stop.kind}${stop === firstEmpty ? ' next' : ''}`, onclick: () => pickPlace(stop) }, h('span', { class: 'grow' }, `${KIND[stop.kind]}할 곳을 찾으세요`), icon('search'));
-    const isPickup = stop.kind === 'P';
-    const text = [h('b', { class: 'cut' }, stop.place.name), h('span', { class: 'cut sub' }, stop.doneAt && !isPickup ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr), setText(stop) && h('span', { class: `cut set ${stop.kind}` }, setText(stop))];
-    return h('div', { class: 'spot' },
-      stop.doneAt && !isPickup ? h('div', { class: 'open' }, h('span', { class: 'grow' }, text))
-        : h('button', { type: 'button', class: 'open', onclick: () => editStop(stop, drops.length > 1 && (() => remove(stop))) }, h('span', { class: 'grow' }, text), !isPickup && icon('right')),
-      isPickup && h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Boolean(stop.doneAt)), onclick: () => togglePickup(stop) }, '픽업 완료'));
+  const chip = (text, on, onclick) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Boolean(on)), onclick }, text);
+  const stopBox = (stop) => {
+    if (!stop.place) {
+      return h('button', { type: 'button', class: `slot ${stop.kind}${stop === firstEmpty ? ' next' : ''}`, onclick: () => pickPlace(stop) }, kind(stop.kind), h('span', { class: 'grow' }, `${KIND[stop.kind]}할 곳을 찾으세요`), icon('search'));
+    }
+    const setPos = (pos) => { stop.pos = stop.pos === pos ? null : pos; keepScroll(); };
+    return h('div', { class: 'stop' },
+      h('div', { class: 'row top' }, h('b', { class: `grow ${stop.kind}` }, KIND[stop.kind]),
+        !stop.doneAt && link('변경', () => pickPlace(stop)),
+        !stop.doneAt && stop.kind === 'D' && drops.length > 1 && link('빼기', () => remove(stop))),
+      h('div', null, h('b', { class: 'cut', style: 'font-size:18px' }, stop.place.name), h('div', { class: 'cut sub' }, stop.doneAt ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr)),
+      (!stop.doneAt || stop.kind === 'P') && h('div', { class: `chips even${stop.kind === 'D' ? ' four' : ''}` },
+        stop.kind === 'P' && chip('픽업 완료', stop.doneAt, () => togglePickup(stop)),
+        stop.kind === 'D' && [chip(stop.deadline ? `${stop.deadline}까지` : '도착 시간', stop.deadline, () => askTime(stop)),
+          chip('첫 번째', stop.pos === 'first', () => setPos('first')), chip('마지막', stop.pos === 'last', () => setPos('last'))],
+        chip('메모', stop.memo, () => askMemo(stop))),
+      stop.kind === 'P' && h('p', { class: 'sub', style: 'margin:0' }, stop.doneAt ? '짐을 실었어요. 경로는 배송 장소부터 찾아요.' : '짐을 이미 실었으면 "픽업 완료"를 눌러 주세요. 누르지 않으면 픽업 장소부터 들러요.'),
+      stop.memo && h('div', { class: 'sub' }, `메모: ${stop.memo}`));
   };
   return { view: [
-    head(`${order.date === workDay() ? '' : `${dateText(order.date)} `}주문 ${order.no}`, 'home'),
+    head('주문 등록', 'home'),
     h('div', { class: 'body' },
-      h('h2', { class: 'group' }, '픽업'), stopRow(pickup),
-      h('h2', { class: 'group' }, '배송', drops.some((s) => s.place) && ` ${drops.filter((s) => s.place).length}곳`), drops.map(stopRow),
-      !firstEmpty && btn([icon('plus'), '배송 장소 추가'], 'add', () => { const s = newStop('D'); order.stops.push(s); pickPlace(s); }),
-      !isNew && h('div', { style: 'text-align:right;margin-top:8px' }, link('주문 삭제', removeOrder)),
+      h('div', { class: 'between', style: 'margin:4px 0 12px' }, h('h2', { style: 'font-size:20px' }, `${order.date === workDay() ? '' : `${dateText(order.date)} `}주문 ${order.no}`),
+        !isNew && link('주문 삭제', removeOrder)),
+      h('h2', { class: 'group' }, '픽업 장소'), stopBox(pickup),
+      h('h2', { class: 'group' }, `배송 장소 ${drops.filter((s) => s.place).length}곳`),
+      h('div', { class: 'stack' }, drops.map(stopBox),
+        !firstEmpty && btn([icon('plus'), '배송 장소 추가'], '', () => { const s = newStop('D'); order.stops.push(s); pickPlace(s); })),
       h('div', { class: 'foot' }, searchable
         ? h('div', { class: 'small-big' }, btn('저장만', '', () => saveOrder(false), { disabled: !ready }), btn('경로 탐색', 'main', () => saveOrder(true), { disabled: !ready }))
         : btn('주문 저장', 'main', () => saveOrder(false), { disabled: !ready }))),
   ] };
 };
-const POS = { first: '첫 번째로', last: '마지막으로' };
-// 주문서에서 장소를 누르면 뜨는 창
-function editStop(stop, remove) {
-  const then = (work) => () => { closeSheet(); work(); };
-  const pos = (value, text) => h('button', { type: 'button', class: 'btn pick', 'aria-pressed': String(stop.pos === value), onclick: then(() => { stop.pos = stop.pos === value ? null : value; keepScroll(); }) }, text);
-  openSheet(h('h2', null, stop.place.name), h('p', { class: 'sub' }, stop.place.addr),
-    stop.kind === 'D' && h('div', { class: 'two' }, pos('first', '첫 번째로'), pos('last', '마지막으로')),
-    h('div', { class: stop.kind === 'D' ? 'two' : null }, stop.kind === 'D' && btn(stop.deadline ? `${stop.deadline}까지` : '도착 시간', '', () => askTime(stop)), btn(stop.memo ? '메모 고치기' : '메모', '', () => askMemo(stop))),
-    !stop.doneAt && h('div', { class: remove && stop.kind === 'D' ? 'two' : null }, btn('장소 변경', '', then(() => pickPlace(stop))), remove && stop.kind === 'D' && btn('빼기', '', then(remove))),
-    btn('닫기', 'main', closeSheet));
-}
 function keepScroll() {
   const y = scrollY;
   render();
@@ -694,7 +693,6 @@ views.drive = () => {
   const done = stopsOf(plan.day).filter((s) => s.doneAt && !s.loaded && !plan.stops.includes(s.id)).length;
   const total = done + rows.length;
   const all = stopsOf(plan.day);
-  const loaded = [...new Set(all.filter((s) => s.kind === 'D' && !s.doneAt && all.some((p) => p.orderId === s.orderId && p.kind === 'P' && p.doneAt)).map((s) => s.order.no))];
   // 들르는 순서로 그 주문의 몇 번째 배송인지. 배송이 한 곳뿐이면 적지 않는다.
   const count = turnIn(rows, plan.day);
   const turnOf = (s) => {
@@ -703,7 +701,7 @@ views.drive = () => {
     return s.kind === 'P' ? ` (배송 ${of}곳)` : ` (${of}곳 중 ${turn}번째)`;
   };
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
-  const box = mapBox(220, 545);
+  const box = mapBox(220, 515);
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
   const view = [
     h('header', { class: 'head', style: 'padding-left:8px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '오늘 화면으로', onclick: () => go('home') }, icon('back')),
@@ -717,7 +715,6 @@ views.drive = () => {
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
       (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', () => startSearch())),
       next && h('div', { class: 'item' }, h('span', { class: 'grow' }, h('small', null, '그다음 ', nameTags(rows, plan.day)(next.stop), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut' }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
-      h('div', { class: 'item' }, h('span', { class: 'grow' }, '지금 실은 짐'), h('b', null, loaded.length ? loaded.map((n) => `주문 ${n}`).join(', ') : '없음')),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
         wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), state.tmapVia ? `TMAP에 ${guideName(way)} 경로로 넘겨요. 다르면 바꿔 주세요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
