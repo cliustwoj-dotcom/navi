@@ -387,10 +387,12 @@ async function fillSort(mine, id) {
 }
 // 뒤에서 계산이 끝났을 때 화면을 고친다. 창이 열려 있으면 닫힌 뒤에 고쳐서, 고르던 창이 저절로 닫히지 않게 한다.
 function refreshBoard(mine) {
-  const show = () => { if (board === mine && draft && location.hash === '#compare') keepScroll(); };
   const sheet = document.getElementById('sheet');
-  if (sheet.open) sheet.addEventListener('close', show, { once: true });
-  else show();
+  const show = () => {
+    if (sheet.open) sheet.addEventListener('close', show, { once: true });
+    else if (board === mine && draft && location.hash === '#compare') keepScroll();
+  };
+  show();
 }
 // 요금에 쓰는 배송지별 도로 거리를 받아 채운다. 받는 동안에는 화면에 "확인 중"으로 나온다.
 async function fillKm(mine) {
@@ -584,7 +586,7 @@ function again() {
 }
 function changeEnds() {
   openSheet(h('h2', null, '무엇을 바꿀까요?'),
-    btn('출발지 변경', '', () => { closeSheet(); changeStart(); }), btn('도착지 변경', '', () => { closeSheet(); changeEnd(); }), btn('닫기', 'main', closeSheet));
+    btn('출발지 변경', '', changeStart), btn('도착지 변경', '', changeEnd), btn('닫기', 'main', closeSheet));
 }
 function changeStart() {
   const { garage } = state;

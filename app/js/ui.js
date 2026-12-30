@@ -48,7 +48,7 @@ export function toast(text) {
 const sheet = document.getElementById('sheet');
 export function openSheet(...content) {
   sheet.replaceChildren(...content.flat(Infinity).filter((c) => c != null && c !== false));
-  sheet.showModal();
+  if (!sheet.open) sheet.showModal(); // 열린 창에서 다음 창으로 넘어갈 때는 내용만 바꾼다
 }
 sheet.addEventListener('close', () => { if (sheet.contains(toastBox)) document.body.append(toastBox); });
 export const closeSheet = () => sheet.close();
