@@ -524,7 +524,7 @@ views.compare = () => {
       route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 표지판을 꼭 확인하세요.'),
       route.car && h('p', { class: 'note' }, '무료로 고른 구간에 승용차 기준 길이 있어요. 높이와 무게 제한 표지판을 꼭 확인하세요.'),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
-      h('div', { class: 'stops' }, stopRows(rows, draft.base.day, legBox), end && endpointRow('끝', '도착', end.place, end.arrival, legBox(rows.length))),
+      h('div', { class: 'stops' }, stopRows(rows, draft.base.day, legBox), end && endpointRow('끝', end.place, end.arrival, legBox(rows.length))),
       draft.practice && h('p', { class: 'sub', style: 'padding:8px 0;border-top:1px solid var(--line)' }, '연습용 어림값이라 실제 시간, 통행료와 달라요.'),
       kms.some((k) => k.failed) && h('div', { class: 'note warn between' }, `거리를 받지 못한 배송이 ${kms.filter((k) => k.failed).length}곳 있어요. ${kms.find((k) => k.failed).failed}`, link('다시 받기', () => { const mine = board; toast('거리를 다시 받고 있어요.'); fillKm(mine); })),
       ahead && h('p', { class: 'note' }, '미리 보는 경로예요. 이동 시간은 그날 교통에 따라 달라질 수 있으니, 출발하기 전에 한 번 더 탐색해 주세요.'),
@@ -561,10 +561,10 @@ const wayName = (way) => (way.road !== 'toll' ? '무료' : way.fare === 0 ? '빠
 const guideName = (way) => (way.road === 'toll' ? '최소시간' : '무료도로'); // TMAP 앱의 경로 이름
 const openTmap = (place, way) => tmapLink(place, navigator.userAgent, { road: way?.road, via: state.tmapVia, key: getKey() });
 const wayText = (way) => (!way || way.road === 'same' ? '' : `${wayName(way)}${way.fare ? ` ${won(way.fare)}` : ''}`);
-const placeRow = ({ no, look, name, info, time, late, side, below }) => h('div', { class: 'at' },
+const placeRow = ({ no, look, name, info, time, late, side, below }) => h('div', { class: info || side ? 'at' : 'at one' },
   h('span', { class: `no ${look}` }, no),
   h('div', { class: 'between' }, h('b', { class: 'name', onclick: (e) => e.currentTarget.classList.toggle('full') }, name), h('b', { class: late ? 'warn' : null }, clock(time))),
-  h('div', { class: 'between sub' }, h('span', null, info), h('span', null, side || '')), below);
+  (info || side) && h('div', { class: 'between sub' }, h('span', null, info ?? ''), h('span', null, side || '')), below);
 // leg(i): i번 구간의 { side: 오른쪽에 적을 것, below: 아래에 놓을 것 }. 없으면 확정한 경로에서 고른 길을 적는다.
 const stopRows = (rows, day, leg) => {
   const tag = nameTags(rows, day);
@@ -572,8 +572,8 @@ const stopRows = (rows, day, leg) => {
 };
 // 화면이 좁으니 차고지는 이름만, 연습용 출발지는 '현재 위치'로 줄인다.
 const shortName = (place) => (isGarage(place) ? '차고지' : place.name === PRACTICE_START.name ? '현재 위치' : place.name);
-const endpointRow = (no, title, place, time, extra) => placeRow({ no, look: 'me', name: shortName(place), info: title, time, ...extra });
-const finishRow = (f) => f && endpointRow('끝', '도착', f.place, f.arrival, { side: wayText(f.way) });
+const endpointRow = (no, place, time, extra) => placeRow({ no, look: 'me', name: shortName(place), time, ...extra });
+const finishRow = (f) => f && endpointRow('끝', f.place, f.arrival, { side: wayText(f.way) });
 const finishPin = (f) => (f ? [{ ...f.place, kind: 'end', label: '끝' }] : []);
 
 // 출발지와 도착지 바꾸기. 바꾸면 처음부터 다시 탐색한다.
@@ -632,7 +632,7 @@ views.planned = () => {
   return { view: [head(`${isToday ? '오늘' : dateText(day)} 계획`, 'home'), box, h('div', { class: 'body', style: 'padding-top:14px' },
     h('div', { class: 'between b' }, h('span', null, `${duration(plan.sum.time)}, ${km(plan.sum.distance)}`), h('span', null, `통행료 ${won(plan.sum.fare)}${plan.practice ? ' (연습용)' : ''}`)),
     (plan.stale || added > 0) && h('p', { class: 'note warn' }, added ? `이 경로에 없는 곳이 ${added}곳 있어요. 다시 탐색해 주세요.` : '주문이 바뀌었어요. 다시 탐색해 주세요.'),
-    h('div', { class: 'stops', style: 'margin-top:12px' }, endpointRow('출', '출발', plan.start, new Date(plan.anchor)), stopRows(rows, day), finishRow(finish(plan))),
+    h('div', { class: 'stops', style: 'margin-top:12px' }, endpointRow('출', plan.start, new Date(plan.anchor)), stopRows(rows, day), finishRow(finish(plan))),
     h('p', { class: 'note' }, isToday ? '계획할 때 받은 시간이에요. "경로 다시 탐색"을 누르면 지금 교통으로 다시 계산해요.' : '그날 이 화면에서 바로 출발하거나, 지금 교통으로 다시 탐색할 수 있어요.'),
     h('div', { class: 'foot' }, isToday && btn('이 경로로 출발', 'go', () => { startPlanned(day); persist(); go('drive'); }, { disabled: !rows.length }),
       btn('경로 다시 탐색', isToday ? '' : 'main', () => startSearch(day))))],

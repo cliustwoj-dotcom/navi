@@ -90,6 +90,7 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .at .name.full { white-space: normal; }
 .at .sub { white-space: nowrap; }
 .at .between > :last-child { flex: none; }
+.at.one .no { grid-row: 1; }
 .at .no.P { background: var(--pick); } .at .no.D { background: var(--drop); } .at .no.me { background: var(--ink); }
 .at .seg { grid-column: 2; margin-top: 6px; }
 .at .leg { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 0 6px; font-size: 15px; line-height: 1.3; }
