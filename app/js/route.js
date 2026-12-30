@@ -295,15 +295,21 @@ export function confirmPlan(draft) {
   }
 }
 
+// 다음 장소에 닿을 시간이 이미 지났으면 지금 닿는 것으로 보고 뒤의 시간도 함께 미룬다. 미리 짜 둔 경로는 그대로 둔다.
+function timesOf(plan) {
+  const times = arrivals(plan.legs, plan.anchor);
+  const behind = plan === state.plan && times.length ? Date.now() - times[0] : 0;
+  return behind > 0 ? times.map((t) => new Date(+t + behind)) : times;
+}
 // 진행 중인 경로의 남은 장소와 도착 예정 시간
 export function remaining(plan = state.plan) {
   if (!plan) return [];
   const all = new Map(stopsOf(plan.day).map((s) => [s.id, s]));
-  const times = arrivals(plan.legs, plan.anchor);
+  const times = timesOf(plan);
   return plan.stops.map((id, i) => ({ stop: all.get(id), arrival: times[i], late: lateMinutes(all.get(id)?.due, times[i]), way: plan.roads?.[i] })).filter((r) => r.stop);
 }
 
 // 진행 중인 경로의 최종 도착지와 도착 예정 시간
 export function finish(plan = state.plan) {
-  return plan?.end ? { place: plan.end, arrival: arrivals(plan.legs, plan.anchor).at(-1), way: plan.roads?.at(-1) } : null;
+  return plan?.end ? { place: plan.end, arrival: timesOf(plan).at(-1), way: plan.roads?.at(-1) } : null;
 }
