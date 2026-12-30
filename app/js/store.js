@@ -76,9 +76,14 @@ export function usedToday() {
   } catch { /* 저장이 막혔거나 깨진 값 */ }
   return { day: dayKey() };
 }
-export function countUse(kind) {
+// 여러 곳 경로(하루 100번)를 이만큼 쓸 때까지는 세 가지 순서를 모두 찾고, 그 뒤로는 추천순만 찾아 남은 횟수를 아낀다.
+export const SAVE_FROM = 60;
+export const plenty = () => { const used = usedToday(); return !used.over && (used.multi ?? 0) < SAVE_FROM; };
+// over: 여러 곳 경로가 거절됐는지. 다른 휴대폰에서 같은 키를 써서 먼저 바닥날 수도 있다.
+export function countUse(kind, over = false) {
   const used = usedToday();
-  used[kind] = (used[kind] ?? 0) + 1;
+  if (over) used.over = true;
+  else used[kind] = (used[kind] ?? 0) + 1;
   try { localStorage.setItem(USED, JSON.stringify(used)); } catch { /* 세지 못해도 쓰는 데는 문제없다 */ }
 }
 

@@ -35,6 +35,7 @@ async function call(key, path, options) {
         await pause(1100);
         continue;
       }
+      if (kind === 'multi') countUse(kind, true);
       throw new TmapError(over ? `오늘 쓸 수 있는 TMAP 무료 횟수(${KIND_NAMES[kind]})를 다 썼어요.` : `TMAP이 요청을 받지 않았어요. 오늘 무료 횟수(${KIND_NAMES[kind]})를 다 썼을 수 있어요.`, 429, error.code);
     }
   }
