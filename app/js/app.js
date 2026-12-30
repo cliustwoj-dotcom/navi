@@ -1151,6 +1151,7 @@ views.settings = () => {
     line('차고지', state.garage?.name ?? '정하지 않음', () => { settingUp = false; go('garage'); }),
     line('TMAP에 무료, 유료 넘기기', state.tmapVia ? '사용 중' : '시험해 보고 켜기', () => go('tmaptest')),
     canInstall() && line('홈 화면에 추가', '앱처럼 아이콘으로 열기', install),
+    window.top === window && line('사용법', '그림으로 보는 설치와 사용 방법', () => { location.href = 'guide.html'; }),
     line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
     section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
     section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
