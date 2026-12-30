@@ -729,7 +729,7 @@ views.compare = () => {
 // 픽업에서 잰 도로 거리. 못 받았으면 어림값 대신 못 받았다고 적는다.
 const kmTag = (stop) => {
   const d = pickupDistance(stop);
-  return d && (d.failed ? [' ', h('b', { class: 'warn' }, '거리 못 받음')] : d.m != null ? ` ${km(d.m)}` : ['#compare', '#calendar'].includes(location.hash) && ' 거리 확인 중');
+  return d && (d.failed ? [' ', h('b', { class: 'warn' }, '거리 못 받음')] : d.m != null ? ` ${km(d.m)}` : location.hash === '#compare' && ' 거리 확인 중');
 };
 // 들르는 순서로 그 주문의 몇 번째 배송인지 센다. 이미 끝낸 배송은 앞에 있던 것으로 친다. of: 그 주문의 배송 수
 const turnIn = (rows, day) => {
@@ -980,15 +980,6 @@ async function addPhoto(id, file) {
 // ---- 5 달력 ----
 let month = null;
 let chosen = null;
-// 달력에서 고른 날의 배송지별 거리. TMAP 약관 때문에 오래 저장하지 않고, 그 날짜를 볼 때 다시 받는다.
-const asking = new Set();
-async function fillDay(day) {
-  if (asking.has(day)) return;
-  asking.add(day);
-  const got = await fillDistances(stopsOf(day)).catch(() => false);
-  asking.delete(day);
-  if (got && chosen === day && location.hash === '#calendar') keepScroll();
-}
 views.calendar = () => {
   const today = new Date();
   month ??= new Date(today.getFullYear(), today.getMonth(), 1);
@@ -998,9 +989,6 @@ views.calendar = () => {
   const orders = ordersOn(chosen);
   const date = new Date(`${chosen}T00:00`);
   const complete = orders.filter((o) => o.stops.every((s) => s.doneAt)).length;
-  const all = stopsOf(chosen);
-  const missed = all.map(pickupDistance).filter((d) => d?.failed);
-  const far = (s) => kmTag(all.find((v) => v.id === s.id));
   const photoBox = (ids) => h('div', { class: 'photos' }, ids.map((id) => {
     const img = h('img', { alt: '완료 사진' });
     getPhoto(id).then((data) => { if (data) img.src = data; }).catch(() => {});
@@ -1021,9 +1009,8 @@ views.calendar = () => {
       chosen >= workDay() && h('div', { class: 'stack', style: 'padding-bottom:10px' }, btn([icon('plus'), `${dateText(chosen)} 주문 등록`], '', () => { picked = chosen === workDay() ? null : chosen; newOrder(chosen); }),
         pendingOf(chosen).length > 0 && btn(`${dateText(chosen)} 경로 계획`, 'main', () => { picked = chosen === workDay() ? null : chosen; go('home'); })),
       orders.map((o) => h('div', { class: 'item', style: 'display:grid;gap:6px;padding:12px 0' }, h('b', null, `주문 ${o.no}`),
-        o.stops.map((s) => h('div', null, h('div', { class: 'row' }, kind(s.kind), h('span', { class: 'grow cut' }, s.place.name), h('span', { class: 'sub', style: 'flex:none' }, far(s)), h('span', { class: 'sub', style: 'flex:none' }, s.doneAt ? clock(new Date(s.doneAt)) : '남음')), s.memo && h('div', { class: 'sub', style: 'padding:2px 0 4px 42px' }, `메모: ${s.memo}`), s.photos.length > 0 && photoBox(s.photos))))),
-      missed.length > 0 && h('div', { class: 'note warn between' }, missed[0].failed, link('다시 받기', () => { toast('거리를 다시 받고 있어요.'); fillDay(chosen); }))),
-  ], after: () => { if (getKey() && !missed.length) fillDay(chosen); } };
+        o.stops.map((s) => h('div', null, h('div', { class: 'row' }, kind(s.kind), h('span', { class: 'grow cut' }, s.place.name), h('span', { class: 'sub', style: 'flex:none' }, s.doneAt ? clock(new Date(s.doneAt)) : '남음')), s.memo && h('div', { class: 'sub', style: 'padding:2px 0 4px 42px' }, `메모: ${s.memo}`), s.photos.length > 0 && photoBox(s.photos)))))),
+  ] };
 };
 
 // ---- 내 차, 통행료, 키, 설정 ----
