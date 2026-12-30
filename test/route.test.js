@@ -164,3 +164,42 @@ test('추천순은 늦지 않는 것이 먼저고, 그다음이 고른 길의 �
   const late = make(100, 90 * 60000);
   assert.equal(fastest([late, slow]), slow);
 });
+
+test('무료우선에 통행료가 남은 구간은 통행료 없는 길을 따로 받아 구간마다 고르게 한다', async () => {
+  const original = globalThis.fetch;
+  let asked = 0;
+  let free = true;
+  const feature = (index, time, fare) => ({ geometry: { type: 'LineString', coordinates: [[126.9, 35], [126.9, 35.1]] }, properties: { index: String(index), time, distance: 50000, Fare: fare } });
+  globalThis.fetch = async (url, { body }) => {
+    const data = JSON.parse(body);
+    if (url.includes('/matrix')) return answer({ matrixRoutes: data.origins.flatMap((_, i) => data.destinations.map((__, j) => ({ originIndex: i, destinationIndex: j, duration: 600 + j, distance: 5000 }))) });
+    if (url.includes('/routeSequential30')) return answer({ properties: { totalTime: '4200', totalDistance: '100000', totalFare: '6400' }, features: [feature(1, 600, 0), feature(2, 3600, 6400)] });
+    asked++;
+    assert.equal(data.tollgateFareOption, 8);
+    if (!free) return { ok: false, status: 500 };
+    return answer({ features: [{ geometry: { type: 'Point' }, properties: { totalTime: 5400, totalDistance: 60000, totalFare: 0 } }, feature(1, 5400, 0)] });
+  };
+  const load = (lat) => { state.orders = [{ id: 'o', date: day, createdAt: Date.now(), stops: [place('가', lat), place('나', lat + 0.5)].map((p, i) => ({ id: `s${i}`, kind: i ? 'D' : 'P', place: p, deadline: null, pos: null, photos: [] })) }]; };
+  setKey('test');
+  setStart(place('출발', 35));
+  try {
+    load(35.1);
+    const base = await findOrders(day, null);
+    const draft = await compareRoutes(base, base.orders.best);
+    assert.deepEqual(draft.picks, ['same', 'toll']);
+    assert.equal(draft.routes.free.fare, 0);
+    assert.equal(pickedRoute(draft).car, false);
+    assert.equal(pickedRoute(draft, ['same', 'free']).car, true);
+    assert.equal(asked, 1);
+    await compareRoutes(base, base.orders.best);
+    assert.equal(asked, 1);
+    free = false;
+    load(35.2);
+    const other = await findOrders(day, null);
+    assert.deepEqual((await compareRoutes(other, other.orders.best)).picks, ['same', 'same']);
+  } finally {
+    globalThis.fetch = original;
+    setKey('');
+    setStart(null);
+  }
+});

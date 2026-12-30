@@ -489,9 +489,9 @@ views.compare = () => {
   const legBox = (i) => {
     if (!split) return null;
     const [f, t] = [free.legs[i], toll.legs[i]];
-    if (picks[i] === 'same') return { side: f.distance > 0 && `${duration(f.time)}${f.fare ? `, 통행료 ${won(f.fare)}` : ''}` };
+    if (picks[i] === 'same') return { side: f.distance > 0 && `${duration(f.time)}${f.fare ? `, ${won(f.fare)}` : ''}` };
     const pick = (id, leg, name) => h('button', { type: 'button', class: 'leg', 'aria-pressed': String(picks[i] === id), 'aria-label': `${i + 1}번째 구간 ${name} ${duration(leg.time)} 통행료 ${won(leg.fare)}`,
-      onclick: () => { picks[i] = id; board.mode = 'own'; keepScroll(); } }, `${name} ${duration(leg.time)}${leg.fare ? `, ${won(leg.fare)}` : ''}`);
+      onclick: () => { picks[i] = id; board.mode = 'own'; keepScroll(); } }, h('span', null, `${name} ${duration(leg.time)}`), leg.fare > 0 && h('span', null, won(leg.fare)));
     return { below: h('div', { class: 'seg' }, pick('free', f, f.fare > 0 ? '무료 우선' : '무료'), pick('toll', t, t.fare > 0 ? '유료' : '빠른 길')) };
   };
   const sortCard = (id) => {
@@ -501,8 +501,9 @@ views.compare = () => {
   };
   // 화면과 큰 지도 양쪽에 나온다.
   const sortBar = () => h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard));
-  const old = state.plan?.day === draft.base.day ? remaining() : [];
-  const change = old.length ? Math.round((rows.at(-1).arrival - old.at(-1).arrival) / 60000) : 0;
+  // 운행을 시작한 뒤에 주문이 늘어 다시 탐색할 때만, 지금 달리는 경로와 끝나는 시각을 견준다.
+  const running = state.plan?.day === draft.base.day && state.plan.total > state.plan.stops.length && Boolean(state.plan.practice) === Boolean(draft.practice);
+  const old = running ? remaining() : [];
   const late = rows.filter((r) => r.late);
   const view = [
     head(ahead ? `${dateText(draft.base.day)} 경로` : '경로 비교', 'home', false),
@@ -519,8 +520,9 @@ views.compare = () => {
         allSame ? h('p', { class: 'note' }, `TMAP이 두 가지 모두 같은 길을 알려 줬어요.${free.fare ? ' 통행료가 없는 길은 받지 못했어요.' : ''}`)
           : free?.fare > 0 && h('p', { class: 'note' }, `무료도로를 먼저 찾았지만 통행료 ${won(free.fare)} 구간이 들어 있어요.`),
         free && toll && h('p', { class: 'note' }, 'TMAP에서 구간별 시간을 받지 못해 전체 경로로 비교했어요.')],
-      old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
+      old.length > 0 && clock(old.at(-1).arrival) !== clock(rows.at(-1).arrival) && h('p', { class: 'note' }, `마지막 배송 도착: 지금 운행 중인 경로 ${clock(old.at(-1).arrival)}, 이 경로 ${clock(rows.at(-1).arrival)}`),
       route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 표지판을 꼭 확인하세요.'),
+      route.car && h('p', { class: 'note' }, '무료로 고른 구간에 승용차 기준 길이 있어요. 높이와 무게 제한 표지판을 꼭 확인하세요.'),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
       h('div', { class: 'stops' }, stopRows(rows, draft.base.day, legBox), end && endpointRow('끝', '도착', end.place, end.arrival, legBox(rows.length))),
       draft.practice && h('p', { class: 'sub', style: 'padding:8px 0;border-top:1px solid var(--line)' }, '연습용 어림값이라 실제 시간, 통행료와 달라요.'),
@@ -535,7 +537,7 @@ views.compare = () => {
 // 픽업에서 잰 도로 거리. 못 받았으면 어림값 대신 못 받았다고 적는다.
 const kmTag = (stop) => {
   const d = pickupDistance(stop);
-  return d && (d.failed ? [', ', h('b', { class: 'warn' }, '거리 못 받음')] : d.m != null ? `, 픽업에서 ${km(d.m)}` : ', 거리 확인 중');
+  return d && (d.failed ? [' ', h('b', { class: 'warn' }, '거리 못 받음')] : d.m != null ? ` ${km(d.m)}` : ' 거리 확인 중');
 };
 // 들르는 순서로 그 주문의 몇 번째 배송인지 센다. 이미 끝낸 배송은 앞에 있던 것으로 친다. of: 그 주문의 배송 수
 const turnIn = (rows, day) => {
@@ -560,8 +562,9 @@ const guideName = (way) => (way.road === 'toll' ? '최소시간' : '무료도로
 const openTmap = (place, way) => tmapLink(place, navigator.userAgent, { road: way?.road, via: state.tmapVia, key: getKey() });
 const wayText = (way) => (!way || way.road === 'same' ? '' : `${wayName(way)}${way.fare ? ` ${won(way.fare)}` : ''}`);
 const placeRow = ({ no, look, name, info, time, late, side, below }) => h('div', { class: 'at' },
-  h('span', { class: `no ${look}` }, no), h('b', { class: 'grow' }, name), h('b', { class: late ? 'warn' : null }, clock(time)),
-  h('span', { class: 'sub' }, info), h('span', { class: 'sub side' }, side || ''), below);
+  h('span', { class: `no ${look}` }, no),
+  h('div', { class: 'between' }, h('b', { class: 'name', onclick: (e) => e.currentTarget.classList.toggle('full') }, name), h('b', { class: late ? 'warn' : null }, clock(time))),
+  h('div', { class: 'between sub' }, h('span', null, info), h('span', null, side || '')), below);
 // leg(i): i번 구간의 { side: 오른쪽에 적을 것, below: 아래에 놓을 것 }. 없으면 확정한 경로에서 고른 길을 적는다.
 const stopRows = (rows, day, leg) => {
   const tag = nameTags(rows, day);

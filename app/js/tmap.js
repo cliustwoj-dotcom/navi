@@ -130,6 +130,20 @@ const two = (v) => String(v).padStart(2, '0');
 const stamp = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}${two(d.getHours())}${two(d.getMinutes())}`;
 
 // 응답의 선(LineString)은 구간마다 하나씩이고 그 구간의 시간, 거리, 통행료가 들어 있다. 하나라도 빠지면 null(구간별로 나눌 수 없음).
+// 두 곳 사이의 통행료 없는 길. 여러 곳 경로의 무료우선은 실제로 통행료가 나오는 길을 자주 주어서, 그런 구간만 따로 묻는다.
+// 이 기능은 차 크기를 받지 않아 승용차 기준 길이다.
+export async function freeRoad(key, from, to) {
+  const data = await call(key, 'routes', { body: {
+    reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', searchOption: '1', tollgateFareOption: 8, carType: 1, trafficInfo: 'N',
+    startName: encodeURIComponent('출발'), startX: String(from.lon), startY: String(from.lat), endName: encodeURIComponent('도착'), endX: String(to.lon), endY: String(to.lat),
+  } });
+  const features = data?.features ?? [];
+  const p = features.find((f) => f.properties?.totalTime != null)?.properties;
+  const line = features.filter((f) => f.geometry?.type === 'LineString').flatMap((f) => f.geometry.coordinates.map(([lon, lat]) => [lat, lon]));
+  const [time, distance, fare] = [p?.totalTime, p?.totalDistance, p?.totalFare].map(Number);
+  if (!(time > 0) || !(distance > 0) || !(fare >= 0) || line.length < 2) throw new TmapError('무료도로 결과가 비어 있어요.', 200);
+  return { time, distance, fare, line, car: true };
+}
 function readLegs(features, count) {
   const legs = Array.from({ length: count }, () => null);
   for (const { geometry, properties: p } of features) {

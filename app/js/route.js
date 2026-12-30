@@ -3,7 +3,7 @@ import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinute
 import { PRACTICE_START } from './places.js';
 import { solveRoute } from './solver.js';
 import { dayKey, getKey, ordersOn, save, state, vehicleSpec } from './store.js';
-import { roadDistance, routeThrough, roadMatrix } from './tmap.js';
+import { freeRoad, roadDistance, routeThrough, roadMatrix } from './tmap.js';
 
 export const MAX_STOPS = 20;
 
@@ -172,6 +172,35 @@ function practiceRoutes(points, legs) {
 
 export const sameRoad = (a, b) => a.fare === b.fare && Math.abs(a.time - b.time) < 60 && Math.abs(a.distance - b.distance) < 100;
 
+// 무료우선 경로에 통행료가 남은 구간만 통행료 없는 길을 따로 받아 바꾼다. 못 받으면 원래 길을 그대로 쓴다. 같은 구간은 30분 동안 다시 묻지 않는다.
+const freeLegs = new Map();
+async function freeLeg(key, from, to) {
+  const id = [from.lat, from.lon, to.lat, to.lon].join();
+  const old = freeLegs.get(id);
+  if (old && Date.now() - old.at < 30 * 60000) return old.leg;
+  const leg = await freeRoad(key, from, to);
+  freeLegs.set(id, { leg, at: Date.now() });
+  return leg;
+}
+async function avoidTolls(key, route, points) {
+  const todo = route.legs.map((l, i) => i).filter((i) => route.legs[i].fare > 0);
+  if (!todo.length) return route;
+  const legs = route.legs.slice();
+  let stopped = false;
+  const next = async () => {
+    for (let i = todo.shift(); i != null && !stopped; i = todo.shift()) {
+      try {
+        const leg = await freeLeg(key, points[i], points[i + 1]);
+        if (leg.fare < legs[i].fare) legs[i] = leg;
+      } catch (error) {
+        if ([0, 401, 403, 429].includes(error.status)) stopped = true;
+      }
+    }
+  };
+  await Promise.all([next(), next(), next()]);
+  return { ...route, ...total(legs), legs };
+}
+
 // 정해진 순서로 무료도로와 유료도로를 구간마다 비교한다. 손으로 순서를 바꾼 뒤에도 쓴다.
 export async function compareRoutes(base, sequence) {
   const { stops, start, end, matrix } = base;
@@ -200,6 +229,7 @@ export async function compareRoutes(base, sequence) {
         let at = 0;
         if (r.legs) r.legs = moves.map((go) => (go ? r.legs[at++] : STAY));
       }
+      if (routes.free?.legs && routes.toll?.legs) routes.free = await avoidTolls(key, routes.free, points);
     }
   }
   const { limit } = state.toll;
@@ -222,7 +252,7 @@ export function pickedRoute(draft, picks = draft.picks) {
   if (!split) return { ...routes[draft.whole], noTruck: Boolean(routes[draft.whole].noTruck) };
   const legs = picks.map((p, i) => routes[p === 'toll' ? 'toll' : 'free'].legs[i]);
   const used = (id) => picks.some((p) => p === id || (p === 'same' && id === 'free'));
-  return { ...total(legs), legs, noTruck: ['free', 'toll'].some((id) => used(id) && routes[id].noTruck) };
+  return { ...total(legs), legs, noTruck: ['free', 'toll'].some((id) => used(id) && routes[id].noTruck), car: legs.some((l) => l.car) };
 }
 
 // 구간마다 고른 길과 통행료. 구간별로 나눌 수 없으면 전체의 선택을 모든 구간에 적는다.
