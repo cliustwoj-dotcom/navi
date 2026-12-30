@@ -1,6 +1,6 @@
 // TMAP 연결. 이용 키는 이 휴대폰에서 TMAP 서버로만 보낸다.
 import { haversine, shortAddr } from './plan.js';
-import { countUse } from './store.js';
+import { countUse, usedToday } from './store.js';
 
 const BASE = 'https://apis.openapi.sk.com/tmap';
 
@@ -16,14 +16,15 @@ export class TmapError extends Error {
 const KINDS = { matrix: 'matrix', 'routes/routeSequential30': 'multi', routes: 'single' };
 const KIND_NAMES = { matrix: '순서 시간표', multi: '여러 곳 경로', single: '구간 길', search: '주소 찾기' };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-// 한꺼번에 몰아서 부르면 횟수가 남아 있어도 거절될 수 있어, 조금씩 띄워 부르고 거절되면 한 번만 쉬었다가 다시 부른다.
+// 한꺼번에 몰아서 부르면 횟수가 남아 있어도 거절될 수 있어, 조금씩 띄워 부르고 거절되면 두 번까지 쉬었다가 다시 부른다.
 const GAP = 120;
 let turn = 0;
 async function call(key, path, options) {
   const kind = KINDS[path] ?? 'search';
-  for (let retry = false; ; retry = true) {
+  const again = kind === 'multi' && usedToday().over ? 0 : 2; // 오늘 이미 거절됐으면 기다리지 않는다
+  for (let tries = 0; ; tries++) {
     const at = Math.max(Date.now(), turn);
-    turn = at + GAP;
+    turn = at + (kind === 'single' ? 200 : GAP);
     if (at > Date.now()) await pause(at - Date.now());
     countUse(kind);
     try {
@@ -31,8 +32,8 @@ async function call(key, path, options) {
     } catch (error) {
       if (error.status !== 429) throw error;
       const over = /QUOTA/i.test(error.code);
-      if (!over && !retry) {
-        await pause(1100);
+      if (!over && tries < again) {
+        await pause(1100 * (tries + 1));
         continue;
       }
       if (kind === 'multi') countUse(kind, true);

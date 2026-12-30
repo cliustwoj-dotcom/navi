@@ -72,7 +72,7 @@ test('배송지별 거리는 픽업에서 잰 도로 거리만 쓰고, 못 받�
     await fillDistances(list);
     assert.equal(pickupDistance(list[20]).m, null);
     assert.match(pickupDistance(list[20]).failed, /무료 횟수/);
-    assert.ok(calls <= 6); // 횟수를 다 썼으면 더 부르지 않는다
+    assert.ok(calls <= 9); // 횟수를 다 썼으면 더 부르지 않는다
     status = 200;
     calls = 0;
     await fillDistances(list);
@@ -218,6 +218,7 @@ test('무료 횟수를 아낀다: 받아 둔 시간표와 경로를 다시 쓰�
   const original = globalThis.fetch;
   const calls = { matrix: 0, multi: 0, single: 0 };
   let over = false;
+  let none = false;
   globalThis.fetch = async (url, { body }) => {
     const data = JSON.parse(body);
     if (url.includes('/matrix')) {
@@ -232,6 +233,7 @@ test('무료 횟수를 아낀다: 받아 둔 시간표와 경로를 다시 쓰�
       return answer({ properties: { totalTime: String(n * 200), totalDistance: '9000', totalFare: '0' }, features: Array.from({ length: n }, (_, i) => ({ geometry: { type: 'LineString', coordinates: [[126.9, 35 + i], [126.9, 36 + i]] }, properties: { index: String(i + 1), time: '200', distance: '3000', Fare: '0' } })) });
     }
     calls.single++;
+    if (none) return { ok: false, status: 429, json: async () => ({ error: { code: 'QUOTA_EXCEEDED' } }) };
     return answer({ features: [{ geometry: { type: 'Point' }, properties: { totalTime: toll ? 600 : 1500, totalDistance: 9000, totalFare: toll ? 2000 : 0 } }, { geometry: { type: 'LineString', coordinates: [[126.9, 35], [126.9, 36]] }, properties: {} }] });
   };
   setKey('test');
@@ -255,6 +257,12 @@ test('무료 횟수를 아낀다: 받아 둔 시간표와 경로를 다시 쓰�
     assert.deepEqual(draft.picks, ['toll', 'toll']);
     assert.equal(pickedRoute(draft).fare, 4000);
     assert.equal(pickedRoute(draft).car, true);
+    none = true; // 모두 다 써도 순서와 어림 시간은 나온다
+    const last = await compareRoutes(left, [1, 0]);
+    assert.match(last.guess, /무료 횟수/);
+    assert.equal(last.practice, false);
+    assert.equal(schedule(last).rows.length, 2);
+    assert.ok(pickedRoute(last).time > 0);
   } finally {
     globalThis.fetch = original;
     setKey('');

@@ -673,7 +673,8 @@ views.compare = () => {
   };
   const roads = () => [
     !allSame && h('div', { class: 'seg', role: 'group', 'aria-label': '도로 한 번에 고르기' }, [['auto', '구간별 추천'], ['toll', '가장 빠르게']].map(modeCard)),
-    h('div', { class: 'between b sum' }, h('span', null, `${duration(route.time)}, ${km(route.distance)}`), h('span', null, `통행료 ${won(route.fare)}`)),
+    h('div', { class: 'between b sum' }, h('span', null, `${duration(route.time)}, ${km(route.distance)}`), h('span', null, draft.guess ? '통행료 모름' : `통행료 ${won(route.fare)}`)),
+    draft.guess && h('p', { class: 'note warn' }, `${draft.guess} 순서와 시간은 앱이 어림한 값이에요. TMAP 안내는 그대로 쓸 수 있어요.`),
     allSame && route.fare > 0 && h('p', { class: 'note' }, '통행료가 없는 길은 받지 못했어요.'),
     !allSame && picks.some((p, i) => p === 'free' && route.legs[i].fare > 0) && h('p', { class: 'note' }, '무료로 골라도 통행료가 나오는 구간이 있어요. TMAP이 통행료 없는 길을 주지 않은 구간이에요.'),
   ];
@@ -720,7 +721,7 @@ views.compare = () => {
       draft.practice && h('p', { class: 'sub', style: 'padding:8px 0;border-top:1px solid var(--line)' }, '연습용 어림값이라 실제 시간, 통행료와 달라요.'),
       kms.some((k) => k.failed) && h('div', { class: 'note warn between' }, `거리를 받지 못한 배송이 ${kms.filter((k) => k.failed).length}곳 있어요. ${kms.find((k) => k.failed).failed}`, link('다시 받기', () => { const mine = board; toast('거리를 다시 받고 있어요.'); fillKm(mine); })),
       ahead && h('p', { class: 'note' }, '미리 보는 경로예요. 이동 시간은 그날 교통에 따라 달라질 수 있으니, 출발하기 전에 한 번 더 탐색해 주세요.'),
-      !draft.practice && draft.base.roughOrder && h('p', { class: 'note' }, `도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요. ${draft.base.why}`),
+      !draft.practice && !draft.guess && draft.base.roughOrder && h('p', { class: 'note' }, `도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요. ${draft.base.why}`),
       draft.base.gaps > 0 && h('p', { class: 'note' }, '일부 구간은 도로 시간을 받지 못해 직선거리로 어림했어요. 순서가 조금 달라질 수 있어요.'),
       h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn(ahead ? '이 경로로 저장' : '이 경로로 확정', 'main', confirm)))),
   ];

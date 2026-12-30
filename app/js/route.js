@@ -319,7 +319,13 @@ export async function compareRoutes(base, sequence) {
       else errors.free = free.reason.message;
       if (toll.status === 'fulfilled') routes.toll = toll.value;
       else errors.toll = toll.reason.message;
-      if (!routes.free && !routes.toll) throw free.reason;
+      if (!routes.free && !routes.toll) {
+        if (free.reason.status !== 429) throw free.reason;
+        // 무료 횟수를 모두 쓴 날에도 일은 계속할 수 있게, 순서를 정할 때 쓴 시간으로 어림한 경로를 보여 준다. 통행료는 알 수 없다.
+        const list = legs.map((time, i) => ({ time, distance: haversine(points[i], points[i + 1]) * ROUGH_DETOUR, fare: 0, line: [points[i], points[i + 1]].map((p) => [p.lat, p.lon]) }));
+        const whole = { ...total(list), legs: list, guess: true };
+        return setMode({ base, sequence, legs, routes: { free: whole, toll: whole }, errors, split: true, auto: list.map(() => 'same'), ...chooseRoute(whole, whole, state.toll.limit), practice: false, guess: free.reason.message, at: Date.now() }, 'auto');
+      }
       for (const r of Object.values(routes)) {
         let at = 0;
         if (r.legs) r.legs = moves.map((go) => (go ? r.legs[at++] : STAY));
