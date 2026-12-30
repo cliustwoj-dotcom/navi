@@ -191,7 +191,9 @@ export function tmapLink(place, userAgent = navigator.userAgent, { road, via, ke
   const join = (pairs) => pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   const goal = [['goalname', place.name], ['goalx', place.lon], ['goaly', place.lat]];
   if (guide && via === 'web' && key) return `https://apis.openapi.sk.com/tmap/app/routes?${join([['appKey', key], ['name', place.name], ['lon', place.lon], ['lat', place.lat], ...goal, ['guideoption', guide]])}`;
-  const query = join([...goal, ['rGoName', place.name], ['rGoX', place.lon], ['rGoY', place.lat], ...(guide && via === 'link' ? [['rSOpt', guide]] : [])]);
+  const sdk = [['rGoName', place.name], ['rGoX', place.lon], ['rGoY', place.lat]];
+  // goalname과 rSOpt를 같이 보내면 TMAP이 rSOpt를 무시하고 추천으로 열었다(2026-12-30 휴대폰 시험). 그래서 'sdk'는 TMAP SDK가 쓰는 이름만 보낸다.
+  const query = join(guide && via === 'sdk' ? [...sdk, ['rSOpt', guide]] : [...goal, ...sdk]);
   return /Android/i.test(userAgent)
     ? `intent://route?${query}#Intent;scheme=tmap;package=com.skt.tmap.ku;end`
     : `tmap://route?${query}`;

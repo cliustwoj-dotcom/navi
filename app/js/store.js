@@ -46,6 +46,7 @@ function load() {
 }
 
 export const state = load();
+if (state.tmapVia === 'link') state.tmapVia = null; // 시험에서 안 맞은 방법
 
 export function save() {
   try {
