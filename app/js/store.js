@@ -16,7 +16,7 @@ export const MODELS = [
 
 const DEFAULTS = {
   setup: false,
-  vehicle: { model: 'b1-2-s', custom: null, loadHeight: null },
+  vehicle: { model: 'b1-2-s', custom: null, loadHeight: null, loadDay: null },
   toll: { limit: 10 },
   garage: null,
   garageText: '',
@@ -65,10 +65,12 @@ export function setKey(value) {
   } catch { /* 이번에 열려 있는 동안만 쓴다 */ }
 }
 
+// 짐 높이는 날마다 달라서 넣은 날에만 쓴다. 차보다 높을 때만 값이 있다.
 export function vehicleSpec() {
-  const { model, custom, loadHeight } = state.vehicle;
+  const { model, custom, loadDay } = state.vehicle;
+  const loadHeight = loadDay === dayKey() ? state.vehicle.loadHeight : null;
   const spec = custom ?? MODELS.find((m) => m.id === model) ?? MODELS[0];
-  return { ...spec, height: Math.max(spec.height, loadHeight ?? 0) };
+  return { ...spec, height: Math.max(spec.height, loadHeight ?? 0), loaded: loadHeight > spec.height };
 }
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

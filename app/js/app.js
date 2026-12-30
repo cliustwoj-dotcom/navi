@@ -386,6 +386,7 @@ const SORTS = {
 views.compare = () => {
   if (!draft) return { view: [head('경로 비교', 'home'), waiting('가장 좋은 순서를 찾고 있어요')], after: () => work(search) };
   const box = mapBox(170);
+  const car = vehicleSpec();
   const { rows, finish: end } = schedule(draft, option);
   const route = draft.routes[option];
   const { free, toll } = draft.routes;
@@ -417,9 +418,12 @@ views.compare = () => {
     head('경로 비교', 'home'),
     h('div', { class: 'trip' },
       h('b', null, '출발'), h('span', null, endpointName(draft.base.start)), h('button', { type: 'button', class: 'chip', onclick: changeStart }, '출발지 변경'),
-      h('b', null, '도착'), h('span', null, end ? endpointName(end.place) : state.garage ? '마지막 배송 장소' : '차고지를 등록해 주세요'), h('button', { type: 'button', class: 'chip', onclick: changeEnd }, '도착지 변경')),
+      h('b', null, '도착'), h('span', null, end ? endpointName(end.place) : state.garage ? '마지막 배송 장소' : '차고지를 등록해 주세요'), h('button', { type: 'button', class: 'chip', onclick: changeEnd }, '도착지 변경'),
+      h('b', null, '높이'), h('span', null, `${meters(car.height)} (${car.loaded ? '짐 포함' : '차 높이'})`), h('button', { type: 'button', class: 'chip', onclick: askHeight }, '짐 높이 변경')),
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
+      car.loaded ? h('p', { class: 'note warn', style: 'margin-bottom:14px' }, `짐까지 ${meters(car.height)}예요. 낮은 굴다리와 지하주차장은 입구의 높이 표지판을 꼭 확인하세요.`)
+        : h('p', { class: 'note', style: 'margin-bottom:14px' }, '오늘 짐이 차보다 높으면 "짐 높이 변경"을 눌러 주세요. 낮은 굴다리도 조심하세요.'),
       h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard)),
       h('p', { class: 'sub', style: 'padding:8px 0 14px' }, board.sort === 'far' && !draft.base.end ? SORTS.far[1].replace('도착지', '출발지') : SORTS[board.sort][1],
         board.sort === 'far' && !draft.base.end && ' 도착지를 정하면 도착지 기준으로 바뀌어요.'),
@@ -534,6 +538,7 @@ views.drive = () => {
       h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}, 주문 ${stop.order.no}${turnOf(stop)[0]}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
       h('div', { class: 'place' }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
+      vehicleSpec().loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec().height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
       (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', startSearch)),
       next && h('div', { class: 'item' }, h('span', { class: 'grow' }, h('small', null, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind])), h('b', null, `주문 ${next.stop.order.no}${turnOf(next.stop)[1]}`), ` ${next.stop.place.name}`), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
@@ -664,23 +669,23 @@ views.car = () => {
       v.custom && h('div', { style: 'text-align:right;padding-top:8px' }, link('값 고치기', askCar))),
     tollClass(spec.load) !== '1' && h('p', { class: 'note' }, `최대 적재량을 보고 통행료를 ${tollClass(spec.load)}종 요금으로 어림해요. 실제 종은 바퀴 축과 폭으로 정해져요.`),
     section('차 크기', v.custom ? null : '모델을 고르면 자동으로 들어가요.', h('div', { class: 'panel picks' }, [['높이', spec.height], ['길이', spec.length], ['폭', spec.width]].map(([k, cm]) => h('div', null, h('div', { class: 'sub' }, k), h('b', { style: 'font-size:19px' }, meters(cm)))))),
-    h('div', { class: 'between', style: 'min-height:64px' }, v.loadHeight ? `짐 포함 높이 ${meters(v.loadHeight)}` : '짐이 차보다 높나요?', h('button', { type: 'button', class: 'chip', onclick: askHeight }, '높이 입력')),
     section('유료도로 추천 기준', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], state.toll.limit, (value) => { state.toll.limit = value; }),
       h('p', { class: 'sub', style: 'padding-top:8px' }, `유료도로가 ${state.toll.limit}분 이상 빠르면 유료도로에, 아니면 무료도로에 "추천"을 붙여요.`)),
-    h('p', { class: 'note' }, '차 크기는 경로를 찾을 때 TMAP에 보내요.', h('br'), '길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 짐 포함 높이를 넣어 주세요.'),
+    h('p', { class: 'note' }, '차 크기는 경로를 찾을 때 TMAP에 보내요.', h('br'), '길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 높이를 넣어 주세요. 짐 높이는 경로 비교 화면에서 그날그날 넣어요.'),
     h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
 };
 const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];
 function askHeight() {
-  openSheet(h('h2', null, '짐을 포함한 높이'), cmField('load-height', '땅에서 짐 맨 위까지 (cm)', state.vehicle.loadHeight),
+  openSheet(h('h2', null, '짐을 포함한 높이'), h('p', { class: 'sub' }, '오늘 하루만 쓰고, 바꾸면 경로를 다시 찾아요. 짐이 차보다 낮으면 비워 두세요.'), cmField('load-height', '땅에서 짐 맨 위까지 (cm)', vehicleSpec().loaded ? vehicleSpec().height : null),
     btn('확인', 'main', () => {
       const typed = Number(document.getElementById('load-height').value);
       const cm = typed < 10 ? typed * 100 : typed; // 2.5처럼 미터로 넣은 값도 받는다
       if (cm && (cm < 100 || cm > 450)) return toast('100에서 450 사이의 cm로 넣어 주세요.');
-      state.vehicle.loadHeight = cm || null;
+      const before = vehicleSpec().height;
+      Object.assign(state.vehicle, { loadHeight: cm || null, loadDay: cm ? dayKey() : null });
       persist();
       closeSheet();
-      keepScroll();
+      if (vehicleSpec().height !== before) again();
     }), btn('취소', '', closeSheet));
 }
 function askCar() {
