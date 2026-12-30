@@ -106,3 +106,28 @@ export function fixName(place) {
   const before = flat(typed).slice(0, -street.length);
   return flat(typed).endsWith(street) && (!before || /[시도군구읍면동리주남북원산천울]$/.test(before)) ? { ...place, name: found + (shop ?? '') } : place;
 }
+
+// 붙여 넣은 글을 한 줄에 한 곳씩 나눈다. "상차:", "하차1", "2." 같은 앞말은 떼고 픽업과 배송을 가리는 데만 쓴다.
+const LABEL = /^(상차지?|픽업지?|출발지?|하차지?|배송지?|도착지?)\s*\d{0,2}(?:\s*[:：.)\]\-]\s*|\s+|$)/;
+export function pastedLines(text) {
+  const lines = [];
+  let label = null; // 앞말만 있는 줄은 다음 줄에 붙인다
+  for (const raw of text.split(/\r?\n/)) {
+    let line = raw.replace(/^[\s\-•·*▶■●○[(]+/, '').replace(/^(?:\d{1,2}\s*[.)]|[①-⑳])\s*/, '').trim();
+    const found = line.match(LABEL);
+    if (found) {
+      label = /^[상픽출]/.test(found[1]) ? 'P' : 'D';
+      line = line.slice(found[0].length).trim();
+    }
+    line = line.replace(/(?<![\d-])(?:\+82[-. ]?\d{1,2}|0\d{1,2})[-. ]?\d{3,4}[-. ]?\d{4}(?!\d)/g, '').replace(/\s+/g, ' ').trim(); // 전화번호
+    if (!/[가-힣A-Za-z]/.test(line)) continue;
+    lines.push({ text: line, kind: label });
+    label = null;
+  }
+  return lines;
+}
+// 주소 뒤에 "3박스, 조심히" 같은 말이 붙은 줄에서 주소만 남긴다. 없으면 null
+export function addressIn(text) {
+  const found = text.match(/^.*?[가-힣\d](?:로|길|동|리|가)\s*\d+(?:-\d+)?(?:번?길\s*\d+(?:-\d+)?)?/)?.[0];
+  return found && found !== text ? found : null;
+}

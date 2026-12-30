@@ -1,5 +1,5 @@
 import { PRACTICE_ADDR, PRACTICE_PLACES, PRACTICE_START } from './places.js';
-import { pickupsFirst } from './plan.js';
+import { addressIn, haversine, pastedLines, pickupsFirst } from './plan.js';
 import { fastest, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
 import { searchPlaces, tmapLink } from './tmap.js';
@@ -229,6 +229,7 @@ views.order = () => {
     h('div', { class: 'body' },
       h('div', { class: 'between', style: 'margin:4px 0 12px' }, h('h2', { style: 'font-size:20px' }, `${order.date === workDay() ? '' : `${dateText(order.date)} `}주문 ${order.no}`),
         !isNew && link('주문 삭제', removeOrder)),
+      searchable && btn('여러 주소 붙여넣기', '', () => { pasted = null; if (pastedFor !== order.id) pastedText = ''; pastedFor = order.id; go('paste'); }),
       h('h2', { class: 'group' }, '픽업 장소'), stopBox(pickup),
       h('h2', { class: 'group' }, `배송 장소 ${drops.filter((s) => s.place).length}곳`),
       h('div', { class: 'stack' }, drops.map(stopBox),
@@ -335,12 +336,117 @@ async function removeOrder() {
   go('home');
 }
 
+// ---- 여러 주소 붙여넣기 ----
+let pastedText = '';
+let pastedFor = null; // 이 글을 붙여 넣던 주문
+let pasted = null; // 찾은 목록 [{ text, kind, place }]
+views.paste = () => {
+  if (!editing) return views.home();
+  const input = h('textarea', { class: 'field', style: 'height:220px;line-height:1.75', 'aria-label': '주소', placeholder: '여기를 길게 눌러 붙여 넣으세요' });
+  input.value = pastedText;
+  const find = btn('', 'main', () => findPasted(find));
+  const count = () => {
+    pastedText = input.value;
+    const n = pastedLines(pastedText).length;
+    find.textContent = n ? `주소 ${n}곳 찾기` : '주소 찾기';
+    find.disabled = !n;
+  };
+  input.addEventListener('input', count);
+  count();
+  return { view: [head('여러 주소 붙여넣기', 'order'), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '한 줄에 한 곳씩 넣어 주세요.'), input, h('div', { class: 'foot' }, find))],
+    after: () => { if (!pastedText) input.focus(); } };
+};
+async function findOne(text) {
+  if (!getKey()) return PRACTICE_PLACES.find((p) => text.replace(/\s/g, '').includes(p.name)) ?? null;
+  const address = addressIn(text);
+  const [place] = await searchPlaces(getKey(), text);
+  return place ?? (address ? (await searchPlaces(getKey(), address))[0] : null) ?? null;
+}
+const tidy = (p) => p && { name: p.shops?.length === 1 ? `${p.name} (${p.shops[0]})` : p.name, addr: p.addr, lat: p.lat, lon: p.lon };
+async function findPasted(button) {
+  const lines = pastedLines(pastedText);
+  if (lines.length > MAX_STOPS) return toast(`한 번에 ${MAX_STOPS}곳까지 넣을 수 있어요. 지금은 ${lines.length}곳이에요.`);
+  const mine = run;
+  button.disabled = true;
+  button.textContent = '찾는 중이에요…';
+  const rows = lines.map((l) => ({ ...l, place: null }));
+  const todo = [...rows];
+  let stopped = null;
+  const next = async () => {
+    for (let r = todo.shift(); r && !stopped; r = todo.shift()) {
+      try {
+        r.place = tidy(await findOne(r.text));
+      } catch (error) {
+        if ([0, 401, 403, 429].includes(error.status)) stopped = error;
+      }
+    }
+  };
+  await Promise.all([next(), next(), next()]);
+  if (mine !== run) return;
+  if (stopped) {
+    toast(stopped.message);
+    return render();
+  }
+  // 픽업은 한 곳이다. 글에 적혀 있으면 그대로, 없으면 픽업이 비어 있을 때만 첫 줄을 픽업으로 둔다.
+  const [pickup] = editing.order.stops;
+  const written = rows.findIndex((r) => r.kind === 'P');
+  const first = pickup.doneAt ? -1 : written >= 0 ? written : pickup.place || rows.some((r) => r.kind) ? -1 : 0;
+  rows.forEach((r, i) => { r.kind = i === first ? 'P' : 'D'; });
+  pasted = rows;
+  go('found');
+}
+// 다른 곳들과 멀리 떨어진 곳. 이름이 같은 다른 지역의 주소일 수 있다.
+function farOff(rows) {
+  const places = rows.map((r) => r.place).filter(Boolean);
+  if (places.length < 3) return () => false;
+  const middle = (k) => places.map((p) => p[k]).sort((a, b) => a - b)[Math.floor(places.length / 2)];
+  const center = { lat: middle('lat'), lon: middle('lon') };
+  return (p) => haversine(p, center) > 80000;
+}
+views.found = () => {
+  if (!editing) return views.home();
+  if (!pasted) return views.paste();
+  const rows = pasted;
+  const [pickup] = editing.order.stops;
+  const got = rows.filter((r) => r.place);
+  const at = rows.findIndex((r) => r.kind === 'P');
+  const isFar = farOff(rows);
+  const setPickup = (i) => { rows.forEach((r, k) => { r.kind = k === i ? 'P' : 'D'; }); keepScroll(); };
+  const seg = (name, on, onclick, cls = '') => h('button', { type: 'button', class: `leg ${cls}`, 'aria-pressed': String(on), onclick }, name);
+  const search = (r) => { target = { title: '장소 찾기', back: 'found', text: r.text, note: '누른 곳이 목록에 들어가요.', set: (place) => { r.place = place; } }; go('search'); };
+  const drop = (r) => { rows.splice(rows.indexOf(r), 1); if (rows.length) keepScroll(); else go('paste'); };
+  const row = (r, i) => h('div', { class: 'got' },
+    h('button', { type: 'button', class: 'who', 'aria-label': `${r.place?.name ?? r.text} 바꾸기`, onclick: () => search(r) },
+      h('b', { class: 'cut' }, r.place?.name ?? r.text), h('span', { class: `cut ${r.place ? 'sub' : 'warn'}` }, r.place ? r.place.addr : '못 찾았어요. 눌러서 찾기'),
+      r.place && isFar(r.place) && h('span', { class: 'warn' }, '다른 곳과 멀어요. 주소를 확인하세요')),
+    !r.place ? link('빼기', () => drop(r))
+      : !pickup.doneAt && h('div', { class: 'seg', role: 'group', 'aria-label': r.place.name }, seg('픽업', r.kind === 'P', () => setPickup(i), 'P'), seg('배송', r.kind === 'D', () => { if (r.kind === 'P') setPickup(-1); }, 'D')));
+  const hint = pickup.doneAt ? '픽업을 마친 주문이라 모두 배송으로 넣어요.' : at < 0 ? (pickup.place ? `픽업은 지금처럼 ${pickup.place.name}이에요.` : '픽업 장소는 다음 화면에서 따로 골라요.')
+    : pickup.place ? `지금 픽업(${pickup.place.name})이 바뀌어요.` : '픽업은 한 곳만 고를 수 있어요.';
+  const put = () => {
+    const { stops } = editing.order;
+    for (const r of got) {
+      let stop = r.kind === 'P' ? stops[0] : stops.find((s) => s.kind === 'D' && !s.place);
+      if (!stop) stops.push(stop = newStop('D'));
+      stop.place = r.place;
+    }
+    pasted = null;
+    pastedText = '';
+    go('order');
+  };
+  return { view: [head(`찾은 주소 ${got.length}곳`, 'paste'), h('div', { class: 'body' },
+    !pickup.doneAt && h('div', { class: 'seg', role: 'group', 'aria-label': '한 번에 정하기', style: 'margin:4px 0 10px' }, seg('첫 줄만 픽업', at === 0, () => setPickup(0)), seg('모두 배송', at < 0, () => setPickup(-1))),
+    h('p', { class: 'sub', style: 'padding-bottom:10px' }, hint, h('br'), '주소가 다르면 눌러서 바꾸세요.'),
+    rows.map(row),
+    h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('다시 넣기', '', () => go('paste')), btn(got.length < rows.length ? `찾은 ${got.length}곳만 넣기` : '주문서에 넣기', 'main', put, { disabled: !got.length }))))] };
+};
+
 // ---- 장소 찾기 ----
 views.search = () => {
   if (!target) return views.home();
   const list = h('div', { 'aria-live': 'polite' });
   const input = h('input', { class: 'field', type: 'search', enterkeyhint: 'search', 'aria-label': '주소나 상호', placeholder: '주소나 상호', autocomplete: 'off' });
-  const choose = (place) => { target.set({ name: place.shops?.length === 1 ? `${place.name} (${place.shops[0]})` : place.name, addr: place.addr, lat: place.lat, lon: place.lon }); go(target.back); };
+  const choose = (place) => { target.set(tidy(place)); go(target.back); };
   const show = (places, title) => list.replaceChildren(
     title ? h('div', { class: 'sub', style: 'padding-bottom:8px' }, title) : '',
     ...places.map((p) => h('button', { type: 'button', class: 'item', style: 'min-height:70px', onclick: () => choose(p) }, h('span', null, h('b', null, p.name), p.shops?.length ? h('span', { class: 'shops' }, p.shops.slice(0, 3).join(', ') + (p.shops.length > 3 ? ` 외 ${p.shops.length - 3}곳` : '')) : '', h('small', null, p.addr)))));

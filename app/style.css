@@ -41,6 +41,14 @@ a { color: inherit; }
 .chip { flex: none; min-height: 44px; padding: 0 10px; border: 1.5px solid var(--edge); border-radius: 22px; background: #fff; font-size: 15px; font-weight: 700; }
 .chip[aria-pressed=true], .pick[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: #fff; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* 붙여 넣은 주소 목록 */
+.got { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.who { flex: 1; min-height: 50px; padding: 0; border: 0; background: none; font-size: 17px; text-align: left; }
+.who span { display: block; font-size: 15px; }
+.got .seg { flex: none; width: 132px; margin: 0; }
+.got .leg { min-height: 44px; font-size: 15px; }
+.got .leg.P[aria-pressed=true] { background: var(--pick); color: #fff; }
+.got .leg.D[aria-pressed=true] { background: var(--drop); color: #fff; }
 /* 주문서: 단추를 같은 너비로 나란히 */
 .chips.even { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .chips.even .chip { padding: 0 2px; white-space: nowrap; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip, fixName } from '../app/js/plan.js';
+import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip, fixName, pastedLines, addressIn } from '../app/js/plan.js';
 import { solveRoute } from '../app/js/solver.js';
 import { routeThrough, searchPlaces, tmapLink } from '../app/js/tmap.js';
 
@@ -185,4 +185,15 @@ test('예전에 친 글자로 저장된 이름만 찾은 주소로 바꾼다', (
   assert.equal(name('대상 광주사업장', '광주 광산구 눈소1길 45'), '대상 광주사업장');
   assert.equal(name('용산역', '연습용 장소'), '용산역');
   assert.equal(fixName(null), null);
+});
+
+test('붙여 넣은 글을 한 줄에 한 곳씩 나눈다', () => {
+  const read = (text) => pastedLines(text).map((l) => `${l.kind ?? '-'} ${l.text}`);
+  assert.deepEqual(read('하남산단로1\n\n서평7길19\n 광양읍 회암길 21-15 '), ['- 하남산단로1', '- 서평7길19', '- 광양읍 회암길 21-15']);
+  assert.deepEqual(read('상차: 대상 광주사업장\n하차1: 서평7길 19\n하차 2) 회암길 21-15'), ['P 대상 광주사업장', 'D 서평7길 19', 'D 회암길 21-15']);
+  assert.deepEqual(read('[상차]\n하남산단로 1\n1. 신금로 12 010-1234-5678\n② 신구길 5\n010-1111-2222\n---'), ['P 하남산단로 1', '- 신금로 12', '- 신구길 5']);
+  assert.deepEqual(read('출발역\n배송센터'), ['- 출발역', '- 배송센터']);
+  assert.equal(addressIn('광양읍 서평7길 19 3박스, 조심히'), '광양읍 서평7길 19');
+  assert.equal(addressIn('하남산단8번로 177-15 2층'), '하남산단8번로 177-15');
+  assert.equal(addressIn('신금로 12'), null);
 });
