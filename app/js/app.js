@@ -729,7 +729,7 @@ views.compare = () => {
 // 픽업에서 잰 도로 거리. 못 받았으면 어림값 대신 못 받았다고 적는다.
 const kmTag = (stop) => {
   const d = pickupDistance(stop);
-  return d && (d.failed ? [' ', h('b', { class: 'warn' }, '거리 못 받음')] : d.m != null ? ` ${km(d.m)}` : ' 거리 확인 중');
+  return d && (d.failed ? [' ', h('b', { class: 'warn' }, '거리 못 받음')] : d.m != null ? ` ${km(d.m)}` : location.hash === '#compare' && ' 거리 확인 중');
 };
 // 들르는 순서로 그 주문의 몇 번째 배송인지 센다. 이미 끝낸 배송은 앞에 있던 것으로 친다. of: 그 주문의 배송 수
 const turnIn = (rows, day) => {

@@ -2,7 +2,7 @@
 import { arrivals, buildConstraints, chooseRoute, dueTime, haversine, lateMinutes, ROUGH_DETOUR, roughMatrix, scaleLegs, startDelivery } from './plan.js';
 import { PRACTICE_START } from './places.js';
 import { solveRoute } from './solver.js';
-import { dayKey, getKey, ordersOn, save, state, vehicleSpec } from './store.js';
+import { dayKey, freshKm, getKey, ordersOn, save, state, vehicleSpec } from './store.js';
 import { carRoad, roadDistance, routeThrough, roadMatrix } from './tmap.js';
 
 export const MAX_STOPS = 20;
@@ -115,7 +115,7 @@ async function cachedMatrix(key, points) {
 }
 
 // ---- 픽업에서 각 배송 장소까지의 거리 ----
-// 요금을 정하는 데 쓰는 값이라 TMAP 도로 거리만 쓰고, 한 번 받은 값은 주문에 저장해 바뀌지 않게 한다. 장소를 바꾸면 다시 받는다.
+// 요금을 정하는 데 쓰는 값이라 TMAP 도로 거리만 쓰고, 한 번 받은 값은 주문에 하루 동안 저장해 바뀌지 않게 한다. 장소를 바꾸면 다시 받는다.
 const failedKm = new Map();
 const leg = (stop) => {
   const order = state.orders.find((o) => o.id === stop.orderId);
@@ -130,12 +130,12 @@ export function pickupDistance(stop) {
   const l = leg(stop);
   if (!l) return null;
   if (!getKey()) return { m: haversine(l.from, l.to) * ROUGH_DETOUR };
-  return l.live.km?.id === l.id ? { m: l.live.km.m } : { m: null, failed: failedKm.get(l.id) };
+  return l.live.km?.id === l.id && freshKm(l.live.km) ? { m: l.live.km.m } : { m: null, failed: failedKm.get(l.id) };
 }
 export async function fillDistances(stops) {
   const key = getKey();
   if (!key) return false;
-  const todo = stops.map(leg).filter((l) => l && l.live.km?.id !== l.id);
+  const todo = stops.map(leg).filter((l) => l && !(l.live.km?.id === l.id && freshKm(l.live.km)));
   if (!todo.length) return false;
   todo.forEach((l) => failedKm.delete(l.id));
   let stopped = null;
@@ -143,7 +143,7 @@ export async function fillDistances(stops) {
     for (let l = todo.shift(); l; l = todo.shift()) {
       try {
         if (stopped) throw stopped;
-        l.live.km = { id: l.id, m: haversine(l.from, l.to) < 5 ? 0 : await roadDistance(key, l.from, l.to) };
+        l.live.km = { id: l.id, at: Date.now(), m: haversine(l.from, l.to) < 5 ? 0 : await roadDistance(key, l.from, l.to) };
       } catch (error) {
         failedKm.set(l.id, error.message);
         if ([0, 401, 403, 429].includes(error.status)) stopped = error;

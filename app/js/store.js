@@ -33,11 +33,17 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 // 픽업에는 도착 시간, 맨 먼저, 맨 나중을 두지 않는다. 예전에 정해 둔 값이 순서를 바꾸지 않게 지운다.
 const withPlaces = (orders) => orders.map((o) => ({ ...o, stops: o.stops.map((s) => ({ ...s, place: fixName(s.place) })) }));
 const plainPickups = (orders) => (orders ?? []).map((o) => ({ ...o, stops: o.stops.map((s) => (s.kind === 'P' ? { ...s, deadline: null, pos: null } : s)) }));
+// TMAP 약관에 따라 받은 거리는 24시간까지만 둔다. 받은 시각이 없는 예전 값은 주문한 때로 센다.
+export const freshKm = (km) => Boolean(km) && Date.now() - (km.at ?? 0) < 24 * 3600000;
+const dropOldKm = (orders) => orders.map((o) => ({ ...o, stops: o.stops.map(({ km, ...s }) => {
+  const dated = km && { ...km, at: km.at ?? o.createdAt ?? 0 };
+  return freshKm(dated) ? { ...s, km: dated } : s;
+}) }));
 const merge = (saved) => ({
   ...clone(DEFAULTS), ...saved,
   vehicle: { model: saved?.vehicle?.model ?? DEFAULTS.vehicle.model, loads: saved?.vehicle?.loads ?? (saved?.vehicle?.loadDay ? { [saved.vehicle.loadDay]: saved.vehicle.loadHeight } : {}) },
   toll: { limit: saved?.toll?.limit ?? DEFAULTS.toll.limit },
-  orders: withPlaces(plainPickups(saved?.orders)),
+  orders: dropOldKm(withPlaces(plainPickups(saved?.orders))),
 });
 
 function load() {
@@ -49,6 +55,7 @@ function load() {
 }
 
 export const state = load();
+save(); // 지난 거리를 휴대폰에서도 바로 지운다
 if (state.tmapVia !== 'web') state.tmapVia = null; // 시험에서 안 맞은 방법
 
 export function save() {

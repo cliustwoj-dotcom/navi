@@ -80,10 +80,14 @@ test('배송지별 거리는 픽업에서 잰 도로 거리만 쓰고, 못 받�
     assert.deepEqual(list.slice(1).map((s) => pickupDistance(s).m), Array.from({ length: 20 }, (_, i) => 3501 + i));
     await fillDistances(list);
     assert.equal(calls, 20); // 받은 값은 저장해 두고 다시 쓴다
+    stops[5].km.at -= 25 * 3600000; // 하루가 지난 거리는 쓰지 않는다
+    assert.equal(pickupDistance(list[5]).m, null);
+    await fillDistances(list);
+    assert.equal(calls, 21);
     stops[3].place = place('바뀐 곳', 36);
     assert.equal(pickupDistance(list[3]).m, null);
     await fillDistances(list);
-    assert.equal(calls, 21);
+    assert.equal(calls, 22);
   } finally {
     globalThis.fetch = original;
     setKey('');
