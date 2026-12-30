@@ -1,4 +1,4 @@
-:root { --ink: #14181f; --sub: #535c69; --line: #d9dee6; --edge: #8c95a3; --soft: #f1f4f8; --pick: #1450c8; --drop: #b84300; --warn: #a3180f; }
+:root { --ink: #14181f; --sub: #535c69; --line: #d9dee6; --edge: #8c95a3; --soft: #f1f4f8; --pick: #1450c8; --drop: #b84300; --warn: #a3180f; --pad: 20px; color-scheme: only light; }
 * { box-sizing: border-box; min-width: 0; }
 html { background: #e4e8ee; }
 body { margin: 0; color: var(--ink); font: 16px/1.45 'IBM Plex Sans KR', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif; font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
@@ -8,6 +8,9 @@ h1 { font-size: 22px; font-weight: 700; }
 h2 { font-size: 18px; font-weight: 700; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+button, a { touch-action: manipulation; }
+.cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ends { display: flex; gap: 4px; white-space: nowrap; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
 .sub { color: var(--sub); font-size: 15px; }
@@ -23,8 +26,8 @@ a { color: inherit; }
 .head h1 { flex: 1; }
 .head .clock { font-size: 20px; font-weight: 700; }
 .icon { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; height: 48px; padding: 0; border: 0; background: none; }
-.body { display: flex; flex-direction: column; flex: 1; padding: 4px 20px 0; }
-.foot { position: sticky; bottom: 0; z-index: 500; display: grid; gap: 10px; margin: auto -20px 0; padding: 14px 20px calc(16px + env(safe-area-inset-bottom)); background: #fff; }
+.body { display: flex; flex-direction: column; flex: 1; padding: 4px var(--pad) 0; }
+.foot { position: sticky; bottom: 0; z-index: 500; display: grid; gap: 10px; margin: auto calc(-1 * var(--pad)) 0; padding: 14px var(--pad) calc(16px + env(safe-area-inset-bottom)); background: #fff; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .small-big { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; }
 
@@ -47,7 +50,7 @@ a { color: inherit; }
 .field { display: block; width: 100%; min-height: 52px; padding: 10px 14px; border: 1.5px solid var(--edge); border-radius: 12px; background: #fff; font-size: 18px; }
 label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 700; }
 
-.now { display: flex; align-items: flex-end; justify-content: space-between; padding: 18px 20px 12px; }
+.now { display: flex; align-items: flex-end; justify-content: space-between; padding: 18px var(--pad) 12px; }
 .now .day { font-size: 17px; font-weight: 500; }
 .now .clock { font-size: 60px; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
 .now .links { display: flex; gap: 14px; }
@@ -105,6 +108,7 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .moves button:disabled { opacity: .3; }
 .moves svg { display: block; margin: auto; }
 .place { font-size: 36px; font-weight: 700; line-height: 1.2; }
+.place.long { font-size: 25px; }
 
 .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 0 12px; text-align: center; }
 .month span { color: var(--sub); font-size: 15px; }
@@ -119,7 +123,7 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .map { cursor: pointer; }
 .zoom { position: absolute; left: 10px; bottom: 10px; z-index: 450; padding: 6px 12px; border-radius: 18px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; }
 .way-line { grid-column: 1 / 3; }
-.trip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 0 20px 14px; }
+.trip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 0 var(--pad) 14px; }
 #bigmap { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; }
 #bigmap[open] { display: flex; flex-direction: column; }
 #bigmap .map { flex: 1; cursor: grab; }
@@ -141,3 +145,16 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .install[hidden] { display: none; }
 .install .btn { width: 100%; margin-top: 10px; }
 select.field { font-family: inherit; font-weight: 700; color: inherit; }
+
+/* 갤럭시 S23 FE(가로 360)처럼 폭이 좁은 화면: 양옆 여백을 줄여 주소와 시간에 자리를 더 준다. */
+@media (max-width: 380px) {
+  :root { --pad: 16px; }
+  .at { column-gap: 10px; font-size: 17px; }
+}
+/* 브라우저 주소창이 보여 높이가 짧을 때: 단추를 조금 낮춰 내용이 더 보이게 한다. */
+@media (max-height: 740px) {
+  .foot { gap: 8px; padding-top: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .foot .btn { min-height: 50px; }
+  .foot .btn.big { min-height: 58px; }
+  .head { min-height: 54px; }
+}
