@@ -117,7 +117,6 @@ test('TMAP 주소는 기기에 맞게 만든다', () => {
   assert.match(tmapLink(place, 'Android 15'), /^intent:.*package=com\.skt\.tmap\.ku;end$/);
   // 고른 길은 확인한 방법을 정했을 때만 넘긴다.
   assert.doesNotMatch(tmapLink(place, 'Android 15', { road: 'free' }), /rSOpt/);
-  assert.match(tmapLink(place, 'Android 15', { road: 'free', via: 'sdk' }), /^intent:\/\/route\?rGoName=[^#]*&rSOpt=2#Intent/);
   assert.match(tmapLink(place, 'Android 15', { road: 'toll', via: 'web', key: 'k' }), /^https:\/\/apis\.openapi\.sk\.com\/tmap\/app\/routes\?appKey=k&.*&guideoption=1$/);
   assert.match(tmapLink(place, 'Android 15', { road: 'same', via: 'web', key: 'k' }), /^intent:/);
 });

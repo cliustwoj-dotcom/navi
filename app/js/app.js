@@ -933,8 +933,8 @@ views.tmaptest = () => {
     h('button', { type: 'button', class: 'pick', style: 'width:100%;margin-top:10px', 'aria-pressed': String(state.tmapVia === via), onclick: () => { state.tmapVia = state.tmapVia === via ? null : via; persist(); keepScroll(); } }, state.tmapVia === via ? '이 방법을 쓰고 있어요' : '둘 다 맞게 열렸어요')]);
   return { view: [head('TMAP 연결 시험', 'settings'), h('div', { class: 'body', style: 'padding-bottom:32px' },
     h('p', { class: 'sub' }, '단추를 누르면 TMAP이 대전역 가는 길을 열어요. TMAP에서 누른 것과 같은 경로가 골라져 있는지 봐 주세요. 확인한 뒤에는 안내를 끄고 돌아오면 돼요.'),
-    way('web', '방법 2', !getKey() && 'TMAP 키를 넣어야 시험할 수 있어요.'), way('sdk', '방법 3'),
-    h('p', { class: 'note' }, '두 단추가 모두 맞게 열린 방법에서 "둘 다 맞게 열렸어요"를 눌러 주세요. 둘 다 안 맞으면 누르지 말고 그대로 두세요.'))] };
+    way('web', '무료, 유료까지 넘기기', !getKey() && 'TMAP 키를 넣어야 시험할 수 있어요.'),
+    h('p', { class: 'note' }, '두 단추가 모두 맞게 열렸을 때만 "둘 다 맞게 열렸어요"를 눌러 주세요. 안 맞으면 누르지 말고 그대로 두세요.'))] };
 };
 views.settings = () => {
   const spec = (({ drive, cab }) => `봉고3 ${drive} ${cab}`)(MODELS.find((m) => m.id === state.vehicle.model) ?? MODELS[0]);
