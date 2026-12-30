@@ -464,7 +464,7 @@ views.compare = () => {
   const modePicks = (id) => (id === 'auto' ? draft.auto : draft.auto.map((p) => (p === 'same' ? p : id)));
   const modeCard = ([id, name]) => {
     const target = modePicks(id);
-    // 구간별 추천이 모두 무료나 모두 유료와 같으면 추천에만 표시한다.
+    // 구간별 추천이 가장 빠른 길과 같으면 추천에만 표시한다.
     const on = target.join() === picks.join() && (id === 'auto' || draft.auto.join() !== picks.join());
     const r = pickedRoute(draft, target);
     return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(on), onclick: () => { board.mode = id; Object.values(board.routes).forEach((d) => setMode(d, id)); keepScroll(); } }, name,
@@ -473,7 +473,7 @@ views.compare = () => {
   const roads = () => [
     h('div', { class: 'panel between b' }, h('span', { style: 'font-size:20px' }, `${duration(route.time)}, ${km(route.distance)}`), h('span', null, `통행료 ${won(route.fare)}`)),
     allSame ? h('p', { class: 'note' }, `모든 구간에서 무료와 유료가 같은 길이에요.${route.fare ? ' 통행료가 없는 길은 받지 못했어요.' : ''}`)
-      : [h('div', { class: 'sorts', role: 'group', 'aria-label': '도로 한 번에 고르기', style: 'margin-top:10px' }, [['auto', '구간별 추천'], ['free', '모두 무료'], ['toll', '가장 빠르게']].map(modeCard)),
+      : [h('div', { class: 'sorts', role: 'group', 'aria-label': '도로 한 번에 고르기', style: 'margin-top:10px' }, [['auto', '구간별 추천'], ['toll', '가장 빠르게']].map(modeCard)),
         h('p', { class: 'sub', style: 'padding-top:8px' }, `구간별 추천은 유료도로가 ${state.toll.limit}분 이상 빠른 구간만 유료로 골라요. 아래에서 구간마다 눌러 바꿀 수 있어요.`)],
     draft.practice && h('p', { class: 'note' }, '연습용 어림값이에요. 유료도로 시간과 통행료는 지어낸 값이라 실제와 달라요.'),
     !allSame && picks.some((p, i) => p === 'free' && route.legs[i].fare > 0) && h('p', { class: 'note' }, '무료로 골라도 통행료가 나오는 구간이 있어요. TMAP이 통행료 없는 길을 주지 않은 구간이에요.'),
