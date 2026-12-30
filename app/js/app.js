@@ -667,7 +667,7 @@ views.car = () => {
     h('div', { class: 'between', style: 'min-height:64px' }, v.loadHeight ? `짐 포함 높이 ${meters(v.loadHeight)}` : '짐이 차보다 높나요?', h('button', { type: 'button', class: 'chip', onclick: askHeight }, '높이 입력')),
     section('유료도로 추천 기준', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], state.toll.limit, (value) => { state.toll.limit = value; }),
       h('p', { class: 'sub', style: 'padding-top:8px' }, `유료도로가 ${state.toll.limit}분 이상 빠르면 유료도로에, 아니면 무료도로에 "추천"을 붙여요.`)),
-    h('p', { class: 'note' }, '차 크기는 경로를 찾을 때 TMAP에 보내요. 길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 짐 포함 높이를 넣어 주세요.'),
+    h('p', { class: 'note' }, '차 크기는 경로를 찾을 때 TMAP에 보내요.', h('br'), '길 안내는 TMAP 앱이 따로 하니, TMAP 앱의 차량 정보에도 화물차와 짐 포함 높이를 넣어 주세요.'),
     h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
 };
 const cmField = (id, label, value) => [h('label', { class: 'name', for: id }, label), h('input', { class: 'field', id, type: 'number', inputmode: 'decimal', min: 1, value: value ?? '' })];
