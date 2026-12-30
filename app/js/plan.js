@@ -68,13 +68,11 @@ export function startDelivery(list, after, away, mode) {
 }
 
 // 통행료 팁 한 줄. 할인 조건은 화면의 "통행료 팁"에 자세히 나온다.
-export function tollTip({ pass, business, night }, now) {
-  if (!pass) return '하이패스가 있으면 통행료 할인을 받을 수 있어요';
+export function tollTip(now) {
   const h = now.getHours();
-  if (night && business) return h >= 21 || h < 6 ? '지금은 심야할인 시간이에요' : '심야할인은 21시부터 06시까지예요';
-  if ((h >= 5 && h < 7) || (h >= 20 && h < 22)) return '지금은 출퇴근 50% 할인 시간이에요';
-  if ((h >= 7 && h < 9) || (h >= 18 && h < 20)) return '지금은 출퇴근 20% 할인 시간이에요';
-  return h >= 9 && h < 18 ? '18시부터 출퇴근 할인 시간이에요' : '05시부터 출퇴근 할인 시간이에요';
+  if ((h >= 5 && h < 7) || (h >= 20 && h < 22)) return '지금은 하이패스 출퇴근 50% 할인 시간이에요';
+  if ((h >= 7 && h < 9) || (h >= 18 && h < 20)) return '지금은 하이패스 출퇴근 20% 할인 시간이에요';
+  return h >= 9 && h < 18 ? '18시부터 하이패스 출퇴근 할인 시간이에요' : '05시부터 하이패스 출퇴근 할인 시간이에요';
 }
 
 export function haversine(a, b) {

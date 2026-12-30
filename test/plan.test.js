@@ -85,13 +85,9 @@ test('도착 시간과 늦는 시간', () => {
 
 test('통행료 팁은 시간과 등록 상태를 따른다', () => {
   const at = (h) => new Date(2026, 11, 25, h, 0);
-  const base = { pass: true, business: true, night: false };
-  assert.match(tollTip(base, at(6)), /50%/);
-  assert.match(tollTip(base, at(19)), /20%/);
-  assert.match(tollTip(base, at(23)), /05시부터/);
-  assert.match(tollTip({ ...base, night: true }, at(23)), /지금은 심야/);
-  assert.doesNotMatch(tollTip({ ...base, night: true }, at(6)), /출퇴근/);
-  assert.match(tollTip({ ...base, pass: false }, at(6)), /하이패스가 있으면/);
+  assert.match(tollTip(at(6)), /50%/);
+  assert.match(tollTip(at(19)), /20%/);
+  assert.match(tollTip(at(23)), /05시부터/);
 });
 
 test('TMAP 주소는 기기에 맞게 만든다', () => {

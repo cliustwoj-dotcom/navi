@@ -17,7 +17,7 @@ export const MODELS = [
 const DEFAULTS = {
   setup: false,
   vehicle: { model: 'b1-2-s', custom: null, loadHeight: null },
-  toll: { business: true, pass: true, night: false, limit: 10 },
+  toll: { limit: 10 },
   garage: null,
   garageText: '',
   autoOpen: true,
@@ -31,7 +31,7 @@ const plainPickups = (orders) => (orders ?? []).map((o) => ({ ...o, stops: o.sto
 const merge = (saved) => ({
   ...clone(DEFAULTS), ...saved,
   vehicle: { ...DEFAULTS.vehicle, ...saved?.vehicle },
-  toll: { ...DEFAULTS.toll, ...saved?.toll },
+  toll: { limit: saved?.toll?.limit ?? DEFAULTS.toll.limit },
   orders: plainPickups(saved?.orders),
 });
 

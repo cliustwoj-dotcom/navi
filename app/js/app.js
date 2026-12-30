@@ -388,9 +388,13 @@ views.compare = () => {
   const box = mapBox(170);
   const { rows, finish: end } = schedule(draft, option);
   const route = draft.routes[option];
+  const { free, toll } = draft.routes;
+  // TMAP의 무료 우선은 유료 구간을 완전히 빼 주지 않는다. 통행료가 나오면 무료도로라고 부르지 않는다.
+  const freePaid = !draft.practice && free?.fare > 0;
+  const same = free && toll && free.fare === toll.fare && Math.abs(free.time - toll.time) < 60 && Math.abs(free.distance - toll.distance) < 100;
   const card = (id) => {
     const r = draft.routes[id];
-    const title = id === 'free' ? '무료도로' : '유료도로';
+    const title = id === 'free' ? (freePaid ? '무료 우선' : '무료도로') : toll?.fare === 0 ? '빠른 길' : '유료도로';
     if (!r) return h('div', { class: 'route off' }, h('b', null, title), h('span', null, draft.practice ? 'TMAP 키를 넣으면 계산해요' : '정보를 받지 못했어요'));
     const recommended = draft.routes.free && draft.routes.toll && draft.pick === id;
     const faster = id === 'toll' && draft.routes.free ? (draft.saved > 0 ? `${draft.saved}분 빠름` : '더 빠르지 않음') : null;
@@ -420,6 +424,8 @@ views.compare = () => {
       h('p', { class: 'sub', style: 'padding:8px 0 14px' }, board.sort === 'far' && !draft.base.end ? SORTS.far[1].replace('도착지', '출발지') : SORTS[board.sort][1],
         board.sort === 'far' && !draft.base.end && ' 도착지를 정하면 도착지 기준으로 바뀌어요.'),
       h('div', { class: 'routes' }, ['free', 'toll'].map(card)),
+      same ? h('p', { class: 'note' }, `TMAP이 두 가지 모두 같은 길을 알려 줬어요.${freePaid ? ' 통행료가 없는 길은 받지 못했어요.' : ''}`)
+        : freePaid && h('p', { class: 'note' }, `무료도로를 먼저 찾았지만 통행료 ${won(free.fare)} 구간이 들어 있어요.`),
       old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
       route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 설정의 내 차 값을 확인해 주세요.'),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
@@ -427,7 +433,7 @@ views.compare = () => {
       h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding:8px 0 4px' }, '배송 장소 옆 km는 픽업 장소에서 그 배송 장소까지 바로 갈 때의 거리예요. 도착 시간은 운전 시간만 계산했어요.'),
       draft.practice && h('p', { class: 'note' }, '연습용 어림값이에요. 직선거리로 계산해서 실제와 달라요.'),
       !draft.practice && draft.base.roughOrder && h('p', { class: 'note' }, '도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요.'),
-      h('div', { class: 'note between' }, `통행료 팁: ${tollTip(state.toll, new Date())}`, link('보기', () => go('tips'))),
+      h('div', { class: 'note between' }, `통행료 팁: ${tollTip(new Date())}`, link('보기', () => go('tips'))),
       h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn('이 경로로 확정', 'main', confirm)))),
   ];
   return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me', label: '출' }, ...pinsOf(rows), ...finishPin(end)], route.line) };
@@ -534,6 +540,7 @@ views.drive = () => {
       h('div', { class: 'item' }, h('span', { class: 'grow' }, '지금 실은 짐'), h('b', null, loaded.length ? loaded.map((n) => `주문 ${n}`).join(', ') : '없음')),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
+        plan.option === 'free' && h('p', { class: 'sub', style: 'text-align:center' }, 'TMAP이 열리면 무료도로 경로를 골라 주세요.'),
         h('a', { class: 'btn go big', href: tmapLink(stop.place) }, 'TMAP으로 안내'),
         h('div', { class: 'small-big' }, file, btn([icon('camera'), stop.photos.length ? `사진 ${stop.photos.length}장` : '사진 (선택)'], 'big', () => file.click(), { style: 'font-size:16px;padding:8px 4px;gap:6px' }),
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
@@ -681,12 +688,10 @@ function askCar() {
 
 views.toll = () => {
   const t = state.toll;
-  return { view: [head('통행료 설정', state.setup ? 'settings' : 'car'), h('div', { class: 'body' },
-    section('번호판', null, picks([['영업용', true], ['자가용', false]], t.business, (v) => { t.business = v; if (!v) t.night = false; })),
-    section('하이패스', null, picks([['있음', true], ['없음', false]], t.pass, (v) => { t.pass = v; })),
-    t.business && section('심야할인 등록', '영업소에서 신청한 차만 할인돼요.', picks([['등록함', true], ['안 함', false]], t.night, (v) => { t.night = v; })),
+  return { view: [head('유료도로 추천 기준', state.setup ? 'settings' : 'car'), h('div', { class: 'body' },
     section('유료도로는 이만큼 빨라야 추천', null, picks([['5분', 5], ['10분', 10], ['20분', 20], ['30분', 30]], t.limit, (v) => { t.limit = v; }),
-      h('p', { class: 'panel', style: 'margin-top:10px' }, `유료도로가 ${t.limit}분 이상 빠르면 유료도로를, 아니면 무료도로를 추천해요.`)),
+      h('p', { class: 'panel', style: 'margin-top:10px' }, `유료도로가 ${t.limit}분 이상 빠르면 유료도로를, 아니면 무료도로를 추천해요.`),
+      h('p', { class: 'sub', style: 'padding-top:10px' }, '두 경로는 늘 함께 보여주고, 여기서는 어느 쪽에 "추천"을 붙일지만 정해요. 통행료는 할인 전 금액이에요.')),
     h('div', { class: 'foot' }, btn(state.setup ? '저장' : '다음', 'main', () => go(state.setup ? 'settings' : 'key'))))] };
 };
 
@@ -786,7 +791,7 @@ views.settings = () => {
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => restore(e.target.files[0]) });
   return { view: [head('설정', 'home'), h('div', { class: 'body', style: 'padding-bottom:32px' },
     line('내 차', spec, () => go('car')),
-    line('통행료', `${state.toll.business ? '영업용' : '자가용'}, 하이패스 ${state.toll.pass ? '있음' : '없음'}, 추천 기준 ${state.toll.limit}분`, () => go('toll')),
+    line('유료도로 추천 기준', `${state.toll.limit}분 이상 빠를 때`, () => go('toll')),
     line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
     line('차고지', state.garage?.name ?? '정하지 않음', () => { settingUp = false; go('garage'); }),
     canInstall() && line('홈 화면에 추가', '앱처럼 아이콘으로 열기', install),
