@@ -233,8 +233,10 @@ views.order = () => {
       h('h2', { class: 'group' }, '픽업 장소'), stopBox(pickup),
       h('h2', { class: 'group' }, `배송 장소 ${drops.filter((s) => s.place).length}곳`),
       h('div', { class: 'stack' }, drops.map(stopBox),
-        !firstEmpty && btn([icon('plus'), '배송 장소 추가'], '', () => { const s = newStop('D'); order.stops.push(s); pickPlace(s); })),
-      h('div', { class: 'foot' }, searchable
+        drops.every((s) => s.place) && btn([icon('plus'), '배송 장소 추가'], '', () => { const s = newStop('D'); order.stops.push(s); pickPlace(s); })),
+      h('div', { class: 'foot' },
+        !ready && order.stops.some((s) => s.place) && h('p', { class: 'warn', role: 'status', style: 'padding-bottom:8px;text-align:center' }, pickup.place ? '배송 장소를 한 곳 이상 넣어 주세요' : '픽업 장소를 넣어야 경로를 찾을 수 있어요'),
+        searchable
         ? h('div', { class: 'small-big' }, btn('저장만', '', () => saveOrder(false), { disabled: !ready }), btn('경로 탐색', 'main', () => saveOrder(true), { disabled: !ready }))
         : btn('주문 저장', 'main', () => saveOrder(false), { disabled: !ready }))),
   ] };
