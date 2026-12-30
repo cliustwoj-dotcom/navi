@@ -155,7 +155,7 @@ views.home = () => {
           h('span', { class: 'grow' }, h('span', { class: 'cut' }, o.stops[0].place.name), o.stops[0].kind === 'P' ? h('span', { class: 'ends' }, '→ ', h('span', { class: 'cut' }, drops[0].place.name), drops.length > 1 && ` 외 ${drops.length - 1}곳`) : h('span', { class: 'ends' }, `배송만 ${drops.length}곳`), (done || due) && h('small', null, done ? '완료' : `${due}까지`)),
           h('button', { type: 'button', class: 'chip', 'aria-label': `주문 ${o.no} 자세히 보기`, onclick: () => { editing = { order: structuredClone(o), isNew: false }; go('order'); } }, '자세히 보기'));
       }),
-      !orders.length && !unsaved && h('p', { class: 'note' }, '아직 주문이 없어요. "주문 등록"을 눌러 픽업할 곳과 배송할 곳을 넣어 주세요.'),
+      !orders.length && !unsaved && h('p', { class: 'note' }, '아직 주문이 없어요. "주문 등록"을 눌러 배송할 곳을 넣어 주세요. 픽업할 곳이 있으면 함께 넣어요.'),
       unsaved && h('div', { class: 'note' }, h('b', null, `쓰던 ${unsaved.date === today ? '' : `${dateText(unsaved.date)} `}주문이 있어요: ${unsaved.stops.find((s) => s.place).place.name}`, unsaved.stops.filter((s) => s.place).length > 1 && ` 외 ${unsaved.stops.filter((s) => s.place).length - 1}곳`),
         h('div', { class: 'two', style: 'margin-top:10px' }, btn('지우기', '', async () => { if (await ask('쓰던 주문을 지울까요?', '저장하지 않은 장소가 모두 지워져요.', '지우기')) { dropEditing(); render(); } }), btn('이어서 쓰기', '', () => go('order')))),
       left.length > 0 && h('div', { class: 'note between' }, `지난 날짜에 남은 주문 ${left.length}건`, link('오늘로 옮기기', () => {
