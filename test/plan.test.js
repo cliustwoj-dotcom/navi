@@ -70,6 +70,24 @@ test('가까운순과 먼 거리순은 첫 배송만 정하고 나머지는 가�
   }
 });
 
+test('가까운순과 먼 거리순은 어떤 조건과도 충돌하지 않는다', () => {
+  // 첫 번째, 마지막, 이미 실은 짐을 섞은 모든 조합에서 끝까지 갈 수 있는 순서가 있어야 한다.
+  const kinds = [null, 'first', 'last'];
+  for (let n = 0; n < 3 ** 4 * 4; n++) {
+    const pos = [0, 1, 2, 3].map((k) => kinds[Math.floor(n / 3 ** k) % 3]);
+    const picks = Math.floor(n / 81);
+    const list = [...(picks & 1 ? [stop('a', 'P')] : []), ...(picks & 2 ? [stop('b', 'P')] : []), stop('a', 'D', pos[0]), stop('a', 'D', pos[1]), stop('b', 'D', pos[2]), stop('b', 'D', pos[3])];
+    for (const mode of ['near', 'far']) {
+      const rules = startDelivery(list, buildConstraints(list), list.map((_, i) => (i * 5) % 7), mode);
+      const got = solveRoute({ stops: rules.map((after) => ({ after, deadline: null })), cost: flat(list.length), restarts: 1, iterations: 50 });
+      assert.ok(got, JSON.stringify(list));
+      const first = got.order.map((i) => list[i]).find((s) => s.kind === 'D');
+      if (pos.some((p) => p !== 'last')) assert.notEqual(first.pos, 'last');
+      if (pos.includes('first')) assert.equal(first.pos, 'first');
+    }
+  }
+});
+
 test('도착 시간과 늦는 시간', () => {
   const start = new Date(2026, 11, 25, 13, 0);
   const [a, b] = arrivals(scaleLegs([100, 200], 3600), start);

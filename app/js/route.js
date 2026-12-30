@@ -65,15 +65,19 @@ export async function findOrders(day, end) {
   const straight = points.map((a) => points.map((b) => haversine(a, b) * ROUGH_DETOUR));
   let distance = straight;
   let roughOrder = true;
+  let gaps = 0; // 시간표에서 빠져 어림값으로 채운 칸
+  let why = '';
   if (key) {
     try {
       const road = await roadMatrix(key, points);
       matrix = road.time.map((row, i) => row.map((v, j) => v ?? rough[i][j]));
       distance = road.distance.map((row, i) => row.map((v, j) => v ?? straight[i][j]));
+      gaps = road.time.flat().filter((v) => v == null).length;
       roughOrder = false;
     } catch (error) {
       // 키나 인터넷 문제는 뒤의 계산도 안 되므로 바로 알린다.
       if ([0, 401, 403].includes(error.status)) throw error;
+      why = error.message;
     }
   }
   await nextFrame();
@@ -98,7 +102,7 @@ export async function findOrders(day, end) {
     const at = stops.findIndex((p) => p.kind === 'P' && p.orderId === s.orderId);
     return at >= 0 ? distance[at + 1][i + 1] : haversine(s.order.stops[0].place, s.place) * ROUGH_DETOUR;
   });
-  return { day, stops, start, end, fromPickup, matrix, roughOrder, orderFor, orders: { best: orderFor('best') } };
+  return { day, stops, start, end, fromPickup, matrix, roughOrder, gaps, why, orderFor, orders: { best: orderFor('best') } };
 }
 
 function roughRoute(points, legs) {
@@ -115,6 +119,7 @@ export async function compareRoutes(base, sequence) {
   const points = [start, ...sequence.map((i) => stops[i].place), ...(end ? [end] : [])];
   const key = getKey();
   const routes = {};
+  const errors = {};
   if (!key) {
     routes.free = roughRoute(points, legs);
   } else {
@@ -125,11 +130,13 @@ export async function compareRoutes(base, sequence) {
     } else {
       const [free, toll] = await Promise.allSettled(['1', '2'].map((option) => routeThrough(key, distinct, option, vehicleSpec(), new Date())));
       if (free.status === 'fulfilled') routes.free = free.value;
+      else errors.free = free.reason.message;
       if (toll.status === 'fulfilled') routes.toll = toll.value;
+      else errors.toll = toll.reason.message;
       if (!routes.free && !routes.toll) throw free.reason;
     }
   }
-  return { base, sequence, legs, routes, ...chooseRoute(routes.free, routes.toll, state.toll.limit), practice: !key, at: Date.now() };
+  return { base, sequence, legs, routes, errors, ...chooseRoute(routes.free, routes.toll, state.toll.limit), practice: !key, at: Date.now() };
 }
 
 export function schedule(draft, option, from = Date.now()) {

@@ -403,14 +403,15 @@ views.compare = () => {
   const card = (id) => {
     const r = draft.routes[id];
     const title = id === 'free' ? (freePaid ? '무료 우선' : '무료도로') : toll?.fare === 0 ? '빠른 길' : '유료도로';
-    if (!r) return h('div', { class: 'route off' }, h('b', null, title), h('span', null, draft.practice ? 'TMAP 키를 넣으면 계산해요' : '정보를 받지 못했어요'));
+    if (!r) return h('div', { class: 'route off' }, h('b', null, title), h('span', null, draft.practice ? 'TMAP 키를 넣으면 계산해요' : draft.errors[id] ?? '정보를 받지 못했어요'));
     const recommended = draft.routes.free && draft.routes.toll && draft.pick === id;
     const faster = id === 'toll' && draft.routes.free ? (draft.saved > 0 ? `${draft.saved}분 빠름` : '더 빠르지 않음') : null;
     return h('button', { type: 'button', class: 'route', 'aria-pressed': String(option === id), onclick: () => { option = id; keepScroll(); } },
       h('span', { class: 'between b' }, title, recommended && h('span', null, '추천')),
       h('strong', null, duration(r.time)), h('span', null, km(r.distance)),
       faster && h('span', null, faster),
-      h('b', null, draft.practice ? '통행료 계산 안 함' : `통행료 ${won(r.fare)}`));
+      h('b', null, draft.practice ? '통행료 계산 안 함' : `통행료 ${won(r.fare)}`),
+      r.noTruck && h('span', null, '차 크기 반영 안 됨'));
   };
   const sortCard = (id) => {
     const r = board.routes[id]?.routes;
@@ -438,12 +439,13 @@ views.compare = () => {
       same ? h('p', { class: 'note' }, `TMAP이 두 가지 모두 같은 길을 알려 줬어요.${freePaid ? ' 통행료가 없는 길은 받지 못했어요.' : ''}`)
         : freePaid && h('p', { class: 'note' }, `무료도로를 먼저 찾았지만 통행료 ${won(free.fare)} 구간이 들어 있어요.`),
       old.length > 0 && change !== 0 && h('p', { class: 'note b' }, `지금 경로보다 마지막 도착이 ${Math.abs(change)}분 ${change > 0 ? '늦어져요' : '빨라져요'}. 확정하기 전에는 바뀌지 않아요.`),
-      route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 설정의 내 차 값을 확인해 주세요.'),
+      route.noTruck && h('p', { class: 'note warn' }, 'TMAP이 차 크기를 받지 않아, 이 경로는 높이와 무게 제한을 확인하지 못했어요. 표지판을 꼭 확인하세요.'),
       late.map((r) => h('p', { class: 'note warn' }, `${r.stop.place.name}: ${r.stop.deadline}까지인데 ${r.late}분 늦어요`)),
       h('div', { style: 'margin-top:12px' }, endpointRow('출', '출발', draft.base.start, new Date()), stopRows(rows), finishRow(end)),
       h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding:8px 0 4px' }, '배송 장소 옆 km는 픽업 장소에서 그 배송 장소까지 바로 갈 때의 거리예요. 도착 시간은 운전 시간만 계산했어요.'),
       draft.practice && h('p', { class: 'note' }, '연습용 어림값이에요. 직선거리로 계산해서 실제와 달라요.'),
-      !draft.practice && draft.base.roughOrder && h('p', { class: 'note' }, '도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요.'),
+      !draft.practice && draft.base.roughOrder && h('p', { class: 'note' }, `도로 시간표를 받지 못해, 순서는 직선거리로 정했어요. 시간과 통행료는 실제 도로 기준이에요. ${draft.base.why}`),
+      draft.base.gaps > 0 && h('p', { class: 'note' }, '일부 구간은 도로 시간을 받지 못해 직선거리로 어림했어요. 순서가 조금 달라질 수 있어요.'),
       h('div', { class: 'note between' }, `통행료 팁: ${tollTip(new Date())}`, link('보기', () => go('tips'))),
       h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn('이 경로로 확정', 'main', confirm)))),
   ];
