@@ -90,6 +90,7 @@ views.home = () => {
   const orders = ordersOn(day);
   const pending = pendingOf(day);
   const isToday = day === today;
+  const orderButton = () => btn([icon('plus'), '주문 등록'], isToday ? '' : 'main', () => newOrder(day));
   const sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
   const box = mapBox(230);
   const left = isToday ? state.orders.filter((o) => o.date < today && o.stops.some((s) => !s.doneAt)) : [];
@@ -106,7 +107,7 @@ views.home = () => {
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'between', style: 'padding-bottom:10px' },
-        h('h1', null, `${isToday ? '오늘' : `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`} 주문 ${orders.length}건`),
+        h('h1', null, `${isToday ? '오늘' : dateText(day)} 주문 ${orders.length}건`),
         h('span', { class: 'sub' }, pending.length ? `남은 곳 ${pending.length}곳` : orders.length ? '모두 완료' : '')),
       orders.map((o) => {
         const drops = o.stops.filter((s) => s.kind === 'D');
@@ -130,17 +131,18 @@ views.home = () => {
       isToday && h('div', { class: 'foot' },
         running && btn('운행 이어가기', 'go', () => go('drive')),
         h('div', { class: 'two' },
-          btn([icon('plus'), '주문 등록'], '', newOrder),
-          btn(running ? '경로 다시 탐색' : '경로 탐색', running ? '' : 'main', startSearch, { disabled: !pending.length })))),
+          orderButton(),
+          btn(running ? '경로 다시 탐색' : '경로 탐색', running ? '' : 'main', startSearch, { disabled: !pending.length }))),
+      day > today && h('div', { class: 'foot' }, orderButton())),
   ];
   return { view, after: () => drawMap(box, stopsOf(day).map((s) => ({ ...s.place, kind: s.kind, off: Boolean(s.doneAt) }))) };
 };
 
 // ---- 2 주문 등록 ----
 const nextNo = (day) => Math.max(0, ...ordersOn(day).map((o) => o.no)) + 1;
+const dateText = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`;
 const newStop = (k) => ({ id: newId(), kind: k, place: null, deadline: null, pos: null, memo: '', doneAt: null, photos: [] });
-function newOrder() {
-  const day = workDay();
+function newOrder(day = workDay()) {
   editing = { isNew: true, order: { id: newId(), no: nextNo(day), date: day, createdAt: Date.now(), stops: [newStop('P'), newStop('D')] } };
   go('order');
 }
@@ -169,16 +171,18 @@ views.order = () => {
         h('div', { class: 'grow' }, h('div', { class: 'b', style: 'font-size:18px' }, stop.place.name), h('div', { class: 'sub' }, stop.doneAt ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr)),
         !stop.doneAt && link('변경', () => pickPlace(stop)),
         !stop.doneAt && stop.kind === 'D' && drops.length > 1 && link('빼기', () => remove(stop))),
-      !stop.doneAt && h('div', { class: 'chips' },
+      (!stop.doneAt || stop.kind === 'P') && h('div', { class: 'chips' },
+        stop.kind === 'P' && chip('픽업 완료', stop.doneAt, () => togglePickup(stop)),
         stop.kind === 'D' && [chip(stop.deadline ? `${stop.deadline}까지` : '도착 시간', stop.deadline, () => askTime(stop)),
           chip('첫 번째', stop.pos === 'first', () => setPos('first')), chip('마지막', stop.pos === 'last', () => setPos('last'))],
         chip('메모', stop.memo, () => askMemo(stop))),
+      stop.kind === 'P' && h('p', { class: 'sub', style: 'margin:0' }, stop.doneAt ? '짐을 실었어요. 경로는 배송 장소부터 찾아요.' : '짐을 이미 실었으면 "픽업 완료"를 눌러 주세요. 누르지 않으면 픽업 장소부터 들러요.'),
       stop.memo && h('div', { class: 'sub' }, `메모: ${stop.memo}`));
   };
   return { view: [
     head('주문 등록', 'home'),
     h('div', { class: 'body' },
-      h('div', { class: 'between', style: 'margin:4px 0 12px' }, h('h2', { style: 'font-size:20px' }, `주문 ${order.no}`),
+      h('div', { class: 'between', style: 'margin:4px 0 12px' }, h('h2', { style: 'font-size:20px' }, `${order.date === workDay() ? '' : `${dateText(order.date)} `}주문 ${order.no}`),
         !isNew && link('주문 삭제', removeOrder)),
       h('h2', { class: 'group' }, '픽업 장소'), stopBox(pickup),
       h('h2', { class: 'group' }, `배송 장소 ${drops.filter((s) => s.place).length}곳`),
@@ -193,6 +197,12 @@ function keepScroll() {
   const y = scrollY;
   render();
   scrollTo(0, y);
+}
+// 주문서에서 누른 "픽업 완료". 들르지 않은 픽업이라 운행 중의 번호와 개수에서는 뺀다(loaded).
+function togglePickup(stop) {
+  stop.doneAt = stop.doneAt ? null : Date.now();
+  stop.loaded = Boolean(stop.doneAt);
+  keepScroll();
 }
 function askTime(stop) {
   const input = h('input', { type: 'time', class: 'field', id: 'due', value: stop.deadline ?? '' });
@@ -216,8 +226,12 @@ function saveOrder(search) {
   } else {
     const at = state.orders.findIndex((o) => o.id === order.id);
     const before = state.orders[at];
-    const shape = (o) => JSON.stringify(o.stops.map((s) => [s.id, s.place, s.deadline, s.pos]));
-    if (state.plan && shape(before) !== shape(order)) state.plan.stale = true;
+    const shape = (o) => JSON.stringify(o.stops.map((s) => [s.id, s.place, s.deadline, s.pos, Boolean(s.doneAt)]));
+    if (state.plan && shape(before) !== shape(order)) {
+      state.plan.stale = true;
+      state.plan.undo = null;
+      skipPickup(order.stops[0]);
+    }
     state.orders[at] = order;
   }
   editing = null;
@@ -225,6 +239,16 @@ function saveOrder(search) {
   if (search) return startSearch();
   toast(`주문 ${order.no}번을 저장했어요.`);
   go('home');
+}
+// 확정한 경로에 남아 있던 픽업을 주문서에서 완료로 바꾸면 그 경로에서도 뺀다.
+function skipPickup(pickup) {
+  const { plan } = state;
+  const at = plan.stops.indexOf(pickup.id);
+  if (!pickup.doneAt || at < 0) return;
+  plan.stops = plan.stops.toSpliced(at, 1);
+  const [gone] = plan.legs.slice(at, at + 1);
+  plan.legs = plan.legs.toSpliced(at, 1);
+  if (at < plan.legs.length) plan.legs[at] += gone;
 }
 async function removeOrder() {
   const { order } = editing;
@@ -524,7 +548,7 @@ views.drive = () => {
   if (!rows.length) return finished(plan);
   const [now, next] = rows;
   const { stop } = now;
-  const done = stopsOf(plan.day).filter((s) => s.doneAt && !plan.stops.includes(s.id)).length;
+  const done = stopsOf(plan.day).filter((s) => s.doneAt && !s.loaded && !plan.stops.includes(s.id)).length;
   const total = done + rows.length;
   const all = stopsOf(plan.day);
   const loaded = [...new Set(all.filter((s) => s.kind === 'D' && !s.doneAt && all.some((p) => p.orderId === s.orderId && p.kind === 'P' && p.doneAt)).map((s) => s.order.no))];
@@ -558,7 +582,7 @@ views.drive = () => {
         h('a', { class: 'btn go big', href: tmapLink(stop.place) }, 'TMAP으로 안내'),
         h('div', { class: 'small-big' }, file, btn([icon('camera'), stop.photos.length ? `사진 ${stop.photos.length}장` : '사진 (선택)'], 'big', () => file.click(), { style: 'font-size:16px;padding:8px 4px;gap:6px' }),
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
-        h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', newOrder), btn('전체 순서', '', () => go('list'))))),
+        h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => newOrder()), btn('전체 순서', '', () => go('list'))))),
   ];
   return { view, after: () => drawMap(box, [...all.filter((s) => s.doneAt).map((s) => ({ ...s.place, kind: s.kind, off: true })), ...pinsOf(rows, done), ...finishPin(finish())], plan.line) };
 };
@@ -647,6 +671,7 @@ views.calendar = () => {
       })),
     h('div', { class: 'body', style: 'padding:20px 20px 32px' },
       h('div', { class: 'between', style: 'padding-bottom:10px' }, h('h2', null, `${date.getDate()}일 ${WEEK[date.getDay()]}요일`), h('span', { class: 'sub' }, orders.length ? `${orders.length}건 중 ${complete}건 완료` : '주문 없음')),
+      chosen >= workDay() && h('div', { style: 'padding-bottom:10px' }, btn([icon('plus'), `${dateText(chosen)} 주문 등록`], '', () => { picked = chosen === workDay() ? null : chosen; newOrder(chosen); })),
       orders.map((o) => h('div', { class: 'item', style: 'display:grid;gap:6px;padding:12px 0' }, h('b', null, `주문 ${o.no}`),
         o.stops.map((s) => h('div', null, h('div', { class: 'row' }, kind(s.kind), h('span', { class: 'grow' }, s.place.name), h('span', { class: 'sub' }, s.doneAt ? clock(new Date(s.doneAt)) : '남음')), s.photos.length > 0 && photoBox(s.photos)))))),
   ] };

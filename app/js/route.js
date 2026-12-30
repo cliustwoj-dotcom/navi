@@ -58,7 +58,10 @@ export async function findOrders(day, end) {
   if (!stops.length) throw new Error('들를 곳이 없어요.');
   if (stops.length > MAX_STOPS) throw new Error(`한 번에 ${MAX_STOPS}곳까지 계산할 수 있어요. 지금은 ${stops.length}곳이에요.`);
   const start = await findStart();
-  const points = [start, ...stops.map((s) => s.place), ...(end ? [end] : [])];
+  const visits = [start, ...stops.map((s) => s.place), ...(end ? [end] : [])];
+  // 이미 픽업한 곳은 들르지 않지만, 배송까지의 거리를 보여 주려고 시간표에만 함께 묻는다. 시간표는 가장 큰 경로(22곳)보다 키우지 않는다.
+  const loadedAt = [...new Set(stops.filter((s) => s.kind === 'D' && s.order.stops[0].doneAt).map((s) => s.order))].slice(0, MAX_STOPS + 2 - visits.length);
+  const points = [...visits, ...loadedAt.map((o) => o.stops[0].place)];
   const key = getKey();
   const rough = roughMatrix(points);
   let matrix = rough;
@@ -72,7 +75,7 @@ export async function findOrders(day, end) {
       const road = await roadMatrix(key, points);
       matrix = road.time.map((row, i) => row.map((v, j) => v ?? rough[i][j]));
       distance = road.distance.map((row, i) => row.map((v, j) => v ?? straight[i][j]));
-      gaps = road.time.flat().filter((v) => v == null).length;
+      gaps = road.time.slice(0, visits.length).flatMap((row) => row.slice(0, visits.length)).filter((v) => v == null).length;
       roughOrder = false;
     } catch (error) {
       // 키나 인터넷 문제는 뒤의 계산도 안 되므로 바로 알린다.
@@ -96,11 +99,12 @@ export async function findOrders(day, end) {
     if (!solved) throw new Error('첫 번째와 마지막 조건이 서로 맞지 않아요. 주문에서 조건을 바꿔 주세요.');
     return solved.order;
   };
-  // 그 주문의 픽업에서 배송 장소까지 바로 갈 때의 거리(m). 이미 픽업한 주문은 직선거리로 어림한다.
+  // 그 주문의 픽업에서 배송 장소까지 바로 갈 때의 거리(m). 시간표에 못 넣은 픽업은 직선거리로 어림한다.
   const fromPickup = stops.map((s, i) => {
     if (s.kind === 'P') return null;
     const at = stops.findIndex((p) => p.kind === 'P' && p.orderId === s.orderId);
-    return at >= 0 ? distance[at + 1][i + 1] : haversine(s.order.stops[0].place, s.place) * ROUGH_DETOUR;
+    const row = at >= 0 ? at + 1 : loadedAt.includes(s.order) ? visits.length + loadedAt.indexOf(s.order) : null;
+    return row != null ? distance[row][i + 1] : haversine(s.order.stops[0].place, s.place) * ROUGH_DETOUR;
   });
   return { day, stops, start, end, fromPickup, matrix, roughOrder, gaps, why, orderFor, orders: { best: orderFor('best') } };
 }

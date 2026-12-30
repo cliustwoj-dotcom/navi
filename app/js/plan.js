@@ -26,12 +26,13 @@ export function pickupsFirst(list) {
   });
 }
 
-// "14:00" 같은 시각을 그 주문의 날짜에 맞춘다. 낮 이후에 등록한 새벽 시각은 다음 날로 본다.
+// "14:00" 같은 시각을 그 주문의 날짜에 맞춘다. 그날 낮 이후에 등록한 새벽 시각은 다음 날로 본다.
 export function dueTime(deadline, day, createdAt) {
   if (!deadline) return null;
   const [h, m] = deadline.split(':').map(Number);
   const [y, mo, d] = day.split('-').map(Number);
-  const nextDay = h < 6 && new Date(createdAt).getHours() >= 12;
+  const made = new Date(createdAt);
+  const nextDay = h < 6 && made.getHours() >= 12 && +new Date(y, mo - 1, d) === +new Date(made.getFullYear(), made.getMonth(), made.getDate());
   return +new Date(y, mo - 1, d + (nextDay ? 1 : 0), h, m);
 }
 

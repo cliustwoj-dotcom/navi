@@ -98,6 +98,8 @@ test('도착 시간과 늦는 시간', () => {
   assert.equal(lateMinutes(dueTime('13:48', '2026-12-25', noon), b), 12);
   assert.equal(lateMinutes(dueTime('00:30', '2026-12-25', noon), b), 0);
   assert.equal(new Date(dueTime('05:30', '2026-12-25', +new Date(2026, 11, 25, 4, 0))).getDate(), 25);
+  // 전날 낮에 미리 등록한 새벽 시각은 주문 날짜의 새벽이다.
+  assert.equal(new Date(dueTime('05:30', '2026-12-26', noon)).getDate(), 26);
   assert.equal(lateMinutes(null, b), 0);
 });
 
