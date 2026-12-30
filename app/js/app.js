@@ -1,6 +1,6 @@
 import { PRACTICE_ADDR, PRACTICE_PLACES } from './places.js';
 import { pickupsFirst, tollTip } from './plan.js';
-import { pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
+import { fastest, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec } from './store.js';
 import { searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
@@ -396,12 +396,26 @@ function refreshBoard(mine) {
 async function fillKm(mine) {
   if (await fillDistances(mine.base.stops)) refreshBoard(mine);
 }
+// 추천순은 시간표로 먼저 정하지만, 구간별로 무료와 유료를 고르고 나면 다른 순서가 더 빠를 수 있다.
+// 셋이 모두 나오면 그중 가장 나은 순서를 추천순으로 쓴다. 구간을 손으로 고른 뒤에는 바꾸지 않는다.
+function pickBest(mine) {
+  if (mine.mode === 'own' || ['near', 'far'].some((id) => !mine.routes[id] && !mine.failed[id])) return;
+  const old = mine.routes.best;
+  mine.first ??= old;
+  const next = fastest([mine.first, mine.routes.near, mine.routes.far].filter(Boolean));
+  if (next === old) return;
+  mine.routes.best = next;
+  if (board !== mine || mine.sort !== 'best' || draft !== old) return;
+  draft = next;
+  if (location.hash === '#compare') toast('더 빠른 순서를 찾아서 추천순을 바꿨어요.');
+}
 async function fillBoard(mine) {
   for (const id of ['near', 'far']) {
     if (board !== mine || !draft) return;
     if (mine.routes[id] || mine.failed[id]) continue;
     await new Promise((resolve) => setTimeout(resolve, 30)); // 계산하기 전에 화면부터 보여준다
     await fillSort(mine, id);
+    pickBest(mine);
     refreshBoard(mine);
   }
 }
@@ -416,6 +430,7 @@ async function pickSort(id) {
     delete mine.failed[id];
     keepScroll();
     await fillSort(mine, id);
+    pickBest(mine);
     refreshBoard(mine);
     return;
   }
@@ -467,7 +482,7 @@ views.compare = () => {
     // 구간별 추천이 가장 빠른 길과 같으면 추천에만 표시한다.
     const on = target.join() === picks.join() && (id === 'auto' || draft.auto.join() !== picks.join());
     const r = pickedRoute(draft, target);
-    return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(on), onclick: () => { board.mode = id; Object.values(board.routes).forEach((d) => setMode(d, id)); keepScroll(); } }, name,
+    return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(on), onclick: () => { board.mode = id; [...Object.values(board.routes), board.first].forEach((d) => d && setMode(d, id)); pickBest(board); keepScroll(); } }, name,
       h('span', null, duration(r.time)), h('span', null, won(r.fare)));
   };
   const roads = () => [

@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { compareRoutes, confirmPlan, fillDistances, findOrders, pickedRoute, pickupDistance, schedule, setMode, remaining, setStart, startPlanned } from '../app/js/route.js';
+import { compareRoutes, confirmPlan, fastest, fillDistances, findOrders, pickedRoute, pickupDistance, schedule, setMode, remaining, setStart, startPlanned } from '../app/js/route.js';
 import { dayKey, setKey, state } from '../app/js/store.js';
 
 const place = (name, lat) => ({ name, lat, lon: 126.9 });
@@ -154,4 +154,13 @@ test('무료와 유료를 구간마다 기준 시간으로 고르고, 바꾸면 
     setStart(null);
     state.plan = null;
   }
+});
+
+test('추천순은 늦지 않는 것이 먼저고, 그다음이 고른 길의 전체 시간이다', () => {
+  const make = (minutes, due = null) => ({ base: { departAt: 0, stops: [{ due }] }, sequence: [0], split: true, picks: ['free'], routes: { free: { legs: [{ time: minutes * 60, distance: 1, fare: 0, line: [] }] }, toll: { legs: [] } } });
+  const [slow, quick, tie] = [make(117), make(112), make(112)];
+  assert.equal(fastest([slow, quick, tie]), quick);
+  assert.equal(fastest([quick, slow]), quick);
+  const late = make(100, 90 * 60000);
+  assert.equal(fastest([late, slow]), slow);
 });

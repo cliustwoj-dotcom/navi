@@ -235,6 +235,12 @@ export function schedule(draft, from = draft.base.departAt ?? Date.now()) {
   return { rows, finish: draft.base.end && { place: draft.base.end, arrival: times.at(-1) } };
 }
 
+// 지금 고른 길로 따져서 가장 나은 순서. 늦는 시간이 적은 것이 먼저고, 그다음이 전체 시간이다. 같으면 앞의 것을 쓴다.
+export function fastest(drafts) {
+  const score = (d) => [schedule(d).rows.reduce((sum, r) => sum + r.late, 0), Math.round(pickedRoute(d).time / 60)];
+  return drafts.map((d) => ({ d, s: score(d) })).reduce((a, b) => (b.s[0] - a.s[0] || b.s[1] - a.s[1]) < 0 ? b : a).d;
+}
+
 // 미리 짜 둔 경로로 운행을 시작한다. 시간은 지금 출발하는 것으로 다시 센다.
 export function startPlanned(day) {
   state.plan = { ...state.plans[day], anchor: Date.now(), undo: null };
