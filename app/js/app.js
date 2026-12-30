@@ -1,7 +1,7 @@
 import { PRACTICE_ADDR, PRACTICE_PLACES, PRACTICE_START } from './places.js';
 import { addressIn, haversine, pastedLines, pickupsFirst } from './plan.js';
 import { fastest, guessTime, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
-import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec, plenty, SAVE_FROM, usedToday } from './store.js';
+import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec, plenty, usedToday } from './store.js';
 import { searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
@@ -1100,7 +1100,7 @@ views.garage = () => {
 // 무료 요금제의 하루 횟수. 다른 휴대폰에서 같은 키로 쓴 것은 여기서 알 수 없다.
 const usedNote = () => {
   const { matrix = 0, multi = 0, single = 0, search: found = 0 } = usedToday();
-  return section('오늘 이 휴대폰에서 쓴 횟수', '같은 키를 쓰는 다른 휴대폰의 횟수는 빠져 있어요.', h('p', null, `순서 시간표 ${matrix} / 20`, h('br'), `여러 곳 경로 ${multi} / 100`, h('br'), `구간 길 ${single} / 1,000`, h('br'), `주소 찾기 ${found}`), h('p', { class: 'sub', style: 'padding-top:8px' }, `여러 곳 경로를 ${SAVE_FROM}번 쓰면, 그 뒤로는 추천순만 먼저 찾아 횟수를 아껴요.`));
+  return section('오늘 이 휴대폰에서 쓴 횟수', '같은 키를 쓰는 다른 휴대폰의 횟수는 빠져 있어요.', h('p', null, `순서 시간표 ${matrix} / 20`, h('br'), `여러 곳 경로 ${multi} / 100`, h('br'), `구간 길 ${single} / 1,000`, h('br'), `주소 찾기 ${found}`), h('p', { class: 'sub', style: 'padding-top:8px' }, '여러 곳 경로를 다 쓰면 추천순만 구간 길로 이어서 찾아요.'));
 };
 views.key = () => {
   const input = h('input', { class: 'field', id: 'app-key', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: getKey() });

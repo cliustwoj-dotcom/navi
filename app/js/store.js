@@ -76,8 +76,8 @@ export function usedToday() {
   } catch { /* 저장이 막혔거나 깨진 값 */ }
   return { day: dayKey() };
 }
-// 여러 곳 경로(하루 100번)를 이만큼 쓸 때까지는 세 가지 순서를 모두 찾고, 그 뒤로는 추천순만 찾아 남은 횟수를 아낀다.
-export const SAVE_FROM = 60;
+// 여러 곳 경로(하루 100번)가 남아 있으면 세 가지 순서를 모두 찾는다. 나머지 두 순서에 쓸 4번이 안 남으면 추천순만 찾는다.
+const SAVE_FROM = 97;
 export const plenty = () => { const used = usedToday(); return !used.over && (used.multi ?? 0) < SAVE_FROM; };
 // over: 여러 곳 경로가 거절됐는지. 다른 휴대폰에서 같은 키를 써서 먼저 바닥날 수도 있다.
 export function countUse(kind, over = false) {
