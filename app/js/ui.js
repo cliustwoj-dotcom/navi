@@ -98,7 +98,7 @@ export function spread(at, size, small = false, gap = 29) {
   return pos;
 }
 // pins: [{ lat, lon, name, label, kind: 'P'|'D'|'me'|'end', off }]
-function makeMap(box, pins, line, big) {
+function makeMap(box, pins, line, big, view) {
   const L = window.L;
   // 작은 지도도 한 손가락이나 마우스로 옮기고 두 손가락으로 확대한다. 휠은 화면을 넘기는 데 쓴다.
   const m = L.map(box, { zoomControl: big, touchZoom: true, ...(big ? {} : { scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }) });
@@ -117,7 +117,8 @@ function makeMap(box, pins, line, big) {
     return marker;
   });
   const points = [...pins.map((p) => [p.lat, p.lon]), ...(line ?? [])];
-  if (points.length) m.fitBounds(points, { padding: big ? [40, 40] : [28, 28], maxZoom: 15 });
+  if (view) m.setView(...view, { animate: false });
+  else if (points.length) m.fitBounds(points, { padding: big ? [40, 40] : [28, 28], maxZoom: 15 });
   else m.setView([37.5665, 126.978], 11);
   // 밀려난 번호는 가는 선과 점으로 실제 자리를 알려 준다. 확대하면 자리를 다시 잡는다.
   const leads = L.layerGroup().addTo(m);
@@ -145,19 +146,37 @@ bigBox.addEventListener('close', () => {
   bigMap = null;
 });
 export const closeBigMap = () => bigBox.close();
-function openBigMap(pins, line) {
+let bigShown; // 큰 지도에 지금 그려진 것
+function openBigMap(pins, line, bar) {
   const box = h('div', { class: 'map' });
-  bigBox.replaceChildren(box, h('button', { type: 'button', class: 'btn main', onclick: closeBigMap }, '지도 닫기'));
+  bigBox.replaceChildren(box, h('div', { class: 'bar' }, bar?.()), h('button', { type: 'button', class: 'btn main', onclick: closeBigMap }, '지도 닫기'));
   bigBox.showModal();
   bigMap = makeMap(box, pins, line, true);
+  bigShown = JSON.stringify([pins, line]);
+}
+// 큰 지도를 연 채로 순서를 바꾸면, 보던 자리와 확대는 그대로 두고 번호와 선만 바꾼다.
+function refreshBigMap(pins, line, bar) {
+  const holder = bigBox.querySelector('.bar');
+  const focused = holder.contains(document.activeElement);
+  holder.replaceChildren(...[bar?.()].flat(Infinity).filter(Boolean));
+  if (focused) holder.querySelector('[aria-pressed="true"]')?.focus();
+  const next = JSON.stringify([pins, line]);
+  if (next === bigShown) return;
+  const view = [bigMap.getCenter(), bigMap.getZoom()];
+  bigMap.remove();
+  const box = h('div', { class: 'map' });
+  bigBox.querySelector('.map').replaceWith(box);
+  bigMap = makeMap(box, pins, line, true, view);
+  bigShown = next;
 }
 
-// 화면 속 작은 지도. 누르면 크게 열린다.
-export function drawMap(box, pins, line) {
+// 화면 속 작은 지도. 누르면 크게 열린다. bar: 큰 지도 아래에 함께 보일 것을 만드는 함수
+export function drawMap(box, pins, line, bar) {
   dropMap();
   if (!window.L) return;
   map = makeMap(box, pins, line, false);
-  const open = () => openBigMap(pins, line);
+  const open = () => openBigMap(pins, line, bar);
+  if (bigMap) refreshBigMap(pins, line, bar);
   box.append(h('span', { class: 'zoom', 'aria-hidden': 'true' }, '크게 보기'));
   // 끌고 놓은 것은 누른 것으로 치지 않는다.
   box.addEventListener('click', (e) => { if (!e.target.closest('a') && !map?.dragging.moved()) open(); });

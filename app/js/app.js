@@ -492,6 +492,8 @@ views.compare = () => {
     return h('button', { type: 'button', class: 'pick sort', 'aria-pressed': String(board.sort === id), onclick: () => pickSort(id) }, SORTS[id][0],
       h('span', null, shown ? duration(shown.time) : board.failed[id] ? '다시 시도' : '계산 중'), h('span', null, shown ? km(shown.distance) : ''));
   };
+  // 화면과 큰 지도 양쪽에 나온다.
+  const sortBar = () => h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard));
   const old = state.plan?.day === draft.base.day ? remaining() : [];
   const change = old.length ? Math.round((rows.at(-1).arrival - old.at(-1).arrival) / 60000) : 0;
   const late = rows.filter((r) => r.late);
@@ -506,7 +508,7 @@ views.compare = () => {
     h('div', { class: 'body', style: 'padding-top:14px' },
       LOAD_HEIGHT && (car.loaded ? h('p', { class: 'note warn', style: 'margin-bottom:14px' }, `짐까지 ${meters(car.height)}예요. TMAP 앱의 차량 정보에도 이 높이를 넣어 주세요.`, h('br'), '낮은 굴다리와 지하주차장은 입구의 높이 표지판을 꼭 확인하세요.')
         : h('p', { class: 'note', style: 'margin-bottom:14px' }, `${ahead ? '그날' : '오늘'} 짐이 차보다 높으면 "짐 높이 변경"을 눌러 주세요.`, h('br'), '낮은 굴다리도 조심하세요.')),
-      h('div', { class: 'sorts', role: 'group', 'aria-label': '방문 순서' }, Object.keys(SORTS).filter((id) => id !== 'manual' || board.routes.manual).map(sortCard)),
+      sortBar(),
       h('p', { class: 'sub', style: 'padding:8px 0 14px' }, board.sort === 'far' && !draft.base.end ? SORTS.far[1].replace('도착지', '출발지') : SORTS[board.sort][1],
         board.sort === 'far' && !draft.base.end && ' 도착지를 정하면 도착지 기준으로 바뀌어요.'),
       split ? roads() : [h('div', { class: 'routes' }, ['free', 'toll'].map(card)),
@@ -525,7 +527,7 @@ views.compare = () => {
       h('div', { class: 'note between' }, `통행료 팁: ${tollTip(leaveAt)}`, link('보기', () => go('tips'))),
       h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn(ahead ? '이 경로로 저장' : '이 경로로 확정', 'main', confirm)))),
   ];
-  return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me', label: '출' }, ...pinsOf(rows), ...finishPin(end)], route.line) };
+  return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me', label: '출' }, ...pinsOf(rows), ...finishPin(end)], route.line, sortBar) };
 };
 // 픽업에서 잰 도로 거리. 못 받았으면 어림값 대신 못 받았다고 적는다.
 const kmTag = (stop) => {
