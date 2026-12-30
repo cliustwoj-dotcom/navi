@@ -10,6 +10,7 @@ button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button, a { touch-action: manipulation; }
 .cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cut.full { white-space: normal; }
 .ends { display: flex; gap: 4px; white-space: nowrap; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
@@ -114,6 +115,8 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .moves button:disabled { opacity: .3; }
 .moves svg { display: block; margin: auto; }
 .place { font-size: 24px; font-weight: 700; line-height: 1.3; }
+/* 아주 긴 이름은 두 줄까지. 누르면 다 보인다. */
+.place:not(.full) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .dest { display: grid; gap: 4px; padding: 10px 0 22px; }
 @media (max-height: 740px) { .dest { padding: 8px 0 16px; } }
 

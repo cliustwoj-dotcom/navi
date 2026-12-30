@@ -10,6 +10,8 @@ const KIND = { P: '픽업', D: '배송' };
 const WEEK = '일월화수목금토';
 const btn = (text, cls, onclick, more) => h('button', { type: 'button', class: `btn ${cls}`, onclick, ...more }, text);
 const link = (text, onclick) => h('button', { type: 'button', class: 'link', onclick }, text);
+// 줄여 보인 이름을 누르면 다 보여 준다.
+const unfold = (e) => e.currentTarget.classList.toggle('full');
 const kind = (k) => h('span', { class: `kind ${k}` }, KIND[k]);
 const clockBox = () => h('span', { class: 'clock', 'data-clock': true }, clock(new Date()));
 
@@ -79,7 +81,7 @@ const head = (title, back, clocked = true) => h('header', { class: 'head' },
   back ? h('button', { type: 'button', class: 'icon', 'aria-label': '뒤로', onclick: () => go(back) }, icon('back')) : h('span', { style: 'width:16px' }),
   h('h1', null, title), clocked && clockBox());
 // height: 가장 클 때의 높이, rest: 지도 말고 한 화면에 함께 보여야 하는 것들의 높이. 주소창 때문에 화면이 짧으면 지도가 줄어든다.
-const mapBox = (height, rest) => h('div', { class: 'map', style: `height:clamp(110px,calc(100dvh - ${rest}px),${height}px)`, role: 'button', tabindex: 0, 'aria-label': '지도 크게 보기' });
+const mapBox = (height, rest) => h('div', { class: 'map', style: `height:clamp(80px,calc(100dvh - ${rest}px),${height}px)`, role: 'button', tabindex: 0, 'aria-label': '지도 크게 보기' });
 const pinsOf = (rows, offset = 0) => rows.map((r, i) => ({ ...r.stop.place, kind: r.stop.kind, label: i + 1 + offset }));
 
 // ---- 1 오늘 ----
@@ -174,9 +176,10 @@ views.order = () => {
     const setPos = (pos) => { stop.pos = stop.pos === pos ? null : pos; keepScroll(); };
     return h('div', { class: 'stop' },
       h('div', { class: 'row top' }, h('b', { class: `grow ${stop.kind}` }, KIND[stop.kind]),
+        stop.doneAt && stop.kind === 'D' && link('완료 취소', () => { stop.doneAt = null; keepScroll(); }),
         !stop.doneAt && link('변경', () => pickPlace(stop)),
         !stop.doneAt && stop.kind === 'D' && drops.length > 1 && link('빼기', () => remove(stop))),
-      h('div', null, h('b', { class: 'cut', style: 'font-size:18px' }, stop.place.name), h('div', { class: 'cut sub' }, stop.doneAt ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr)),
+      h('div', null, h('b', { class: 'cut', style: 'font-size:18px', onclick: unfold }, stop.place.name), h('div', { class: 'cut sub' }, stop.doneAt ? `${clock(new Date(stop.doneAt))} 완료` : stop.place.addr)),
       (!stop.doneAt || stop.kind === 'P') && h('div', { class: `chips even${stop.kind === 'D' ? ' four' : ''}` },
         stop.kind === 'P' && chip('픽업 완료', stop.doneAt, () => togglePickup(stop)),
         stop.kind === 'D' && [chip(stop.deadline ? `${stop.deadline}까지` : '도착 시간', stop.deadline, () => askTime(stop)),
@@ -572,7 +575,7 @@ const guideName = (way) => (way.road === 'toll' ? '최소시간' : '무료도로
 const openTmap = (place, way) => tmapLink(place, navigator.userAgent, { road: way?.road, via: state.tmapVia, key: getKey() });
 const wayText = (way) => (!way || way.road === 'same' ? '' : `${wayName(way)}${way.fare ? ` ${won(way.fare)}` : ''}`);
 // 한 줄로 줄인 이름. 누르면 다 보인다.
-const nameOf = (name) => h('b', { class: 'name', onclick: (e) => e.currentTarget.classList.toggle('full') }, name);
+const nameOf = (name) => h('b', { class: 'name', onclick: unfold }, name);
 const placeRow = ({ no, look, name, info, time, late, side, below }) => h('div', { class: info || side ? 'at' : 'at one' },
   h('span', { class: `no ${look}` }, no),
   // 들를 곳은 "배송 1-2 7.9km"를 위에, 장소를 아래에 적는다. 출발지와 도착지는 장소만 있어서 위에 적는다.
@@ -701,7 +704,8 @@ views.drive = () => {
     return s.kind === 'P' ? ` (배송 ${of}곳)` : ` (${of}곳 중 ${turn}번째)`;
   };
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
-  const box = mapBox(220, 515);
+  // 이름이 두 줄이거나 안내 칸이 더 있으면 그만큼 지도를 줄여, 그다음 장소까지 한 화면에 보이게 한다.
+  const box = mapBox(220, 487 + (stop.place.name.length > 15 ? 32 : 0) + (wayText(way) ? 74 : 0) + (plan.undo ? 44 : 0));
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
   const view = [
     h('header', { class: 'head', style: 'padding-left:8px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '오늘 화면으로', onclick: () => go('home') }, icon('back')),
@@ -709,12 +713,12 @@ views.drive = () => {
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}, 주문 ${stop.order.no}${turnOf(stop)}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
-      h('div', { class: 'dest' }, h('div', { class: 'place' }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr)),
+      h('div', { class: 'dest' }, h('div', { class: 'place', onclick: unfold }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr)),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       vehicleSpec(plan.day).loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec(plan.day).height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
       (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', () => startSearch())),
-      next && h('div', { class: 'item' }, h('span', { class: 'grow' }, h('small', null, '그다음 ', nameTags(rows, plan.day)(next.stop), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut' }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
+      next && h('div', { class: 'item' }, h('span', { class: 'grow' }, h('small', null, '그다음 ', nameTags(rows, plan.day)(next.stop), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
         wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), state.tmapVia ? `TMAP에 ${guideName(way)} 경로로 넘겨요. 다르면 바꿔 주세요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
@@ -726,9 +730,13 @@ views.drive = () => {
   return { view, after: () => drawMap(box, [...all.filter((s) => s.doneAt).map((s) => ({ ...s.place, kind: s.kind, off: true })), ...pinsOf(rows, done), ...finishPin(finish())], plan.line) };
 };
 const stopIn = (id) => state.orders.flatMap((o) => o.stops).find((s) => s.id === id);
-function complete() {
+// 잘못 누를 수 있어 어느 곳인지 보여 주고 한 번 더 묻는다. 완료하면 바로 TMAP이 열리기 때문이다.
+async function complete() {
   const { plan } = state;
   const [current, next] = remaining();
+  const name = `${KIND[current.stop.kind]} 완료`;
+  if (!await ask(`${name}할까요?`, current.stop.place.name, name)) return;
+  if (state.plan !== plan || remaining()[0]?.stop.id !== current.stop.id) return;
   const index = plan.stops.indexOf(current.stop.id);
   const legs = plan.legs.slice(index + 1);
   plan.undo = { id: current.stop.id, stops: plan.stops, legs: plan.legs, roads: plan.roads, anchor: plan.anchor };
