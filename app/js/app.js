@@ -192,6 +192,7 @@ const nextNo = (day) => Math.max(0, ...ordersOn(day).map((o) => o.no)) + 1;
 const dateText = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`;
 const newStop = (k) => ({ id: newId(), kind: k, place: null, deadline: null, pos: null, memo: '', doneAt: null, photos: [] });
 function newOrder(day = workDay()) {
+  addedOnRoad = false;
   if (!editing?.isNew) editing = loadEditing();
   if (editing?.order.date === day) return go('order'); // 쓰던 주문서
   editing = { isNew: true, order: { id: newId(), no: nextNo(day), date: day, createdAt: Date.now(), stops: [newStop('P'), newStop('D')] } };
@@ -299,6 +300,7 @@ function dropEditing() {
   editing = null;
   keepEditing();
 }
+let addedOnRoad = false; // 운행 화면의 "주문 추가"로 시작한 주문서
 function saveOrder(search) {
   const { order, isNew } = editing;
   const others = pendingOf(order.date).filter((s) => s.orderId !== order.id).length;
@@ -322,7 +324,9 @@ function saveOrder(search) {
   persist();
   if (search) return startSearch(order.date, true);
   toast(`주문 ${order.no}번을 저장했어요.`);
-  go('home');
+  // 운행 중에 추가한 주문이면 운행 화면으로 돌아가 순서에 넣게 한다.
+  go(addedOnRoad && state.plan?.day === order.date ? 'drive' : 'home');
+  addedOnRoad = false;
 }
 // 확정한 경로에 남아 있던 픽업을 주문서에서 완료로 바꾸면 그 경로에서도 뺀다.
 const plansOf = (order) => [state.plan?.day === order.date && state.plan, state.plans[order.date]].filter(Boolean);
@@ -966,8 +970,9 @@ views.drive = () => {
   const no = (stop, i) => h('span', { class: `no ${stop.kind}` }, label[i]);
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
   const donePins = finishedStops(plan.day).map(({ stop, no }) => ({ ...stop.place, kind: stop.kind, off: true, label: no }));
+  const sameAddr = stop.place.name.startsWith(stop.place.addr); // 이름이 곧 주소면 아래에 또 적지 않는다
   // 이름이 두 줄이거나 안내 칸이 더 있으면 그만큼 지도를 줄여, 그다음 장소까지 한 화면에 보이게 한다.
-  const box = mapBox(220, 487 + (stop.place.name.length > 13 ? 32 : 0) + (wayText(way) ? 74 : 0) + (plan.undo ? 60 : 0));
+  const box = mapBox(220, 487 + (stop.place.name.length > 32 ? 62 : stop.place.name.length > 13 ? 32 : 0) - (sameAddr ? 26 : 0) + (wayText(way) ? (getKey() ? 16 : 66) : 0) + (plan.undo ? 60 : 0) + (plan.stale || added > 0 ? 82 : 0));
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
   const view = [
     h('header', { class: 'head', style: 'padding-left:8px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '오늘 화면으로', onclick: () => go('home') }, icon('back')),
@@ -975,19 +980,20 @@ views.drive = () => {
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
-      h('div', { class: 'dest' }, h('div', { class: 'numbered' }, no(stop, 0), h('div', { class: 'place', onclick: unfold }, stop.place.name)), h('div', { class: 'sub' }, stop.place.addr)),
+      h('div', { class: 'dest' }, h('div', { class: 'numbered' }, no(stop, 0), h('div', { class: 'place', onclick: unfold }, stop.place.name)), !sameAddr && h('div', { class: 'sub' }, stop.place.addr)),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       vehicleSpec(plan.day).loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec(plan.day).height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
-      (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', () => startSearch())),
+      (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `순서에 없는 곳 ${added}곳` : '주문이 바뀌었어요', added ? link('순서에 넣기', openSwap) : link('경로 다시 탐색', () => startSearch())),
       next && h('div', { class: 'item' }, no(next.stop, 1), h('span', { class: 'grow' }, h('small', null, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
-        wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), getKey() ? `TMAP이 ${guideName(way)} 길로 열려요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
-        h('a', { class: 'btn go big', href: openTmap(stop.place, way) }, 'TMAP으로 안내'),
+        // 키가 없으면 고른 길을 TMAP에 넘기지 못하니 직접 고르라고 알려 준다.
+        wayText(way) && !getKey() && h('p', { class: 'way' }, `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
+        h('a', { class: 'btn go big', href: openTmap(stop.place, way) }, 'TMAP으로 안내', wayText(way) && h('small', null, `이번 구간: ${wayText(way)}`)),
         h('div', { class: 'small-big' }, file, btn([icon('camera'), stop.photos.length ? `사진 ${stop.photos.length}장` : '사진 (선택)'], 'big', () => { shooting = true; file.click(); }, { style: 'font-size:16px;padding:8px 4px;gap:6px' }),
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
-        h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => newOrder()), btn('전체 순서', '', () => go('list'))))),
+        h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => { newOrder(); addedOnRoad = true; }), btn('전체 순서', '', () => go('list'))))),
   ];
   return { view, after: () => drawMap(box, [plan.start?.lat && { ...plan.start, kind: 'me', label: '출' }, ...donePins, ...pinsOf(rows, plan.day), ...finishPin(finish())].filter(Boolean), plan.line) };
 };
@@ -1037,22 +1043,33 @@ function finished(plan) {
 views.list = () => {
   if (!state.plan) return views.home();
   const rows = remaining();
+  const added = addedStops();
   return { view: [head('전체 순서', 'drive'), h('div', { class: 'body' }, h('div', { class: 'stops' }, doneRows(state.plan.day), stopRows(rows, state.plan.day), finishRow(finish())),
-    h('div', { class: 'foot' }, rows.length > 1 && btn('순서 바꾸기', 'main', () => { swapped = rows.map((r) => r.stop.id); go('swap'); }), btn('지금 위치에서 다시 탐색', '', () => { if (ends) ends.start = HERE; startSearch(); })))] };
+    added.length > 0 && h('p', { class: 'note b' }, `아직 순서에 없는 곳이 ${added.length}곳 있어요. "순서 바꾸기"를 눌러 넣으세요.`),
+    h('div', { class: 'foot' }, rows.length + added.length > 1 && btn('순서 바꾸기', 'main', openSwap), btn('지금 위치에서 다시 탐색', '', () => { if (ends) ends.start = HERE; startSearch(); })))] };
 };
 // 운행 중에 남은 곳의 순서를 손으로 바꾼다. 완료한 곳은 움직이지 않는다.
 let swapped = null;
+// 운행을 시작한 뒤에 등록해서 아직 순서에 없는 곳
+const addedStops = () => pendingOf(state.plan.day).filter((s) => !state.plan.stops.includes(s.id));
+// 새로 넣은 곳은 맨 뒤에 붙여 보여 주고, 원하는 자리로 올리게 한다. 바꿔 둔 순서는 그대로 남는다.
+function openSwap() {
+  swapped = [...remaining().map((r) => r.stop), ...addedStops()].map((s) => s.id);
+  go('swap');
+}
 views.swap = () => {
   const { plan } = state;
   if (!plan || !swapped) return views.home();
   const rows = remaining();
-  const stops = swapped.map((id) => rows.find((r) => r.stop.id === id)?.stop);
-  if (stops.length !== rows.length || stops.includes(undefined)) return views.list(); // 그 사이 완료한 곳이 있다
+  const added = addedStops();
+  const all = [...rows.map((r) => r.stop), ...added];
+  const stops = swapped.map((id) => all.find((s) => s.id === id));
+  if (stops.length !== all.length || stops.includes(undefined)) return views.list(); // 그 사이 완료하거나 바뀐 곳이 있다
   const turned = (i) => { const next = stops.slice(); [next[i], next[i + 1]] = [next[i + 1], next[i]]; return next; };
   const can = (i) => i >= 0 && i < stops.length - 1 && pickupsFirst(turned(i));
   const move = (i, name, dir) => h('button', { type: 'button', 'aria-label': `${name} ${dir === 'up' ? '위로' : '아래로'}`, disabled: !can(i), onclick: () => { swapped = turned(i).map((s) => s.id); keepScroll(); } }, icon(dir));
   const no = numbers(stops, doneDrops(plan.day));
-  const same = stops.every((s, i) => s.id === rows[i].stop.id);
+  const same = !added.length && stops.every((s, i) => s.id === all[i].id);
   const apply = () => {
     const ids = swapped;
     const mine = ++run;
@@ -1071,9 +1088,9 @@ views.swap = () => {
     });
   };
   return { view: [head('순서 바꾸기', 'list'), h('div', { class: 'body' },
-    h('p', { class: 'sub', style: 'padding-bottom:12px' }, '화살표를 눌러 먼저 갈 곳을 위로 올리세요.'),
+    h('p', { class: 'sub', style: 'padding-bottom:12px' }, added.length ? '새로 넣은 곳은 맨 아래에 있어요. 화살표로 자리를 정하세요.' : '화살표를 눌러 먼저 갈 곳을 위로 올리세요.'),
     stops.map((s, i) => h('div', { class: 'item', style: 'min-height:66px' }, h('span', { class: `no ${s.kind}` }, no[i]),
-      h('div', { class: 'grow' }, h('div', { style: 'font-size:15px' }, i === 0 ? h('b', { class: s.kind }, `다음 ${KIND[s.kind]}`) : h('span', { class: 'sub' }, KIND[s.kind])), h('div', { class: 'b cut', onclick: unfold }, s.place.name)),
+      h('div', { class: 'grow' }, h('div', { style: 'font-size:15px' }, i === 0 ? h('b', { class: s.kind }, `다음 ${KIND[s.kind]}`) : h('span', { class: 'sub' }, KIND[s.kind]), added.includes(s) && h('b', { class: 'done' }, ' 새로 넣은 곳')), h('div', { class: 'b cut', onclick: unfold }, s.place.name)),
       h('div', { class: 'moves' }, move(i - 1, s.place.name, 'up'), move(i, s.place.name, 'down')))),
     h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('취소', '', () => go('list')), btn('이 순서로 가기', 'main', apply, { disabled: same }))))] };
 };
