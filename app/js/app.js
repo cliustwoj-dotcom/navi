@@ -937,30 +937,25 @@ views.drive = () => {
   const done = stopsOf(plan.day).filter((s) => s.doneAt && !s.loaded && !plan.stops.includes(s.id)).length;
   const total = done + rows.length;
   const all = stopsOf(plan.day);
-  // 들르는 순서로 그 주문의 몇 번째 배송인지. 배송이 한 곳뿐이면 적지 않는다.
-  const count = turnIn(rows, plan.day);
-  const turnOf = (s) => {
-    const { of } = count(s);
-    if (of < 2) return '';
-    return s.kind === 'P' ? ` (배송 ${of}곳)` : ` (총 ${of}곳)`;
-  };
+  // 지도의 번호를 장소 이름 옆에도 똑같이 붙인다.
+  const no = (stop, i) => h('span', { class: `no ${stop.kind}` }, String(done + i));
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
   const donePins = finishedStops(plan.day).map(({ stop, no }) => ({ ...stop.place, kind: stop.kind, off: true, label: no }));
   // 이름이 두 줄이거나 안내 칸이 더 있으면 그만큼 지도를 줄여, 그다음 장소까지 한 화면에 보이게 한다.
-  const box = mapBox(220, 487 + (stop.place.name.length > 15 ? 32 : 0) + (wayText(way) ? 74 : 0) + (plan.undo ? 44 : 0));
+  const box = mapBox(220, 487 + (stop.place.name.length > 13 ? 32 : 0) + (wayText(way) ? 74 : 0) + (plan.undo ? 44 : 0));
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
   const view = [
     h('header', { class: 'head', style: 'padding-left:8px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '오늘 화면으로', onclick: () => go('home') }, icon('back')),
       h('h1', null, '운행 중 ', h('span', { style: 'font-weight:500' }, `${done} / ${total} 완료`)), clockBox()),
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
-      h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, '다음 ', nameTags(rows, plan.day)(stop), turnOf(stop)), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
-      h('div', { class: 'dest' }, h('div', { class: 'place', onclick: unfold }, stop.place.name), h('div', { class: 'sub' }, stop.place.addr)),
+      h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
+      h('div', { class: 'dest' }, h('div', { class: 'numbered' }, no(stop, 1), h('div', { class: 'place', onclick: unfold }, stop.place.name)), h('div', { class: 'sub' }, stop.place.addr)),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       vehicleSpec(plan.day).loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec(plan.day).height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
       (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', () => startSearch())),
-      next && h('div', { class: 'item' }, h('span', { class: 'grow' }, h('small', null, '그다음 ', nameTags(rows, plan.day)(next.stop), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
+      next && h('div', { class: 'item' }, no(next.stop, 2), h('span', { class: 'grow' }, h('small', null, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
         wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), getKey() ? `TMAP이 ${guideName(way)} 길로 열려요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),

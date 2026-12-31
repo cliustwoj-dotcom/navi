@@ -105,13 +105,13 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .stops { margin-top: 12px; }
 .sum + .stops { margin-top: 0; }
 .at { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 18px; }
-.at .no { display: grid; place-items: center; grid-row: 1 / 3; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 16px; font-weight: 700; }
+.at .no, .numbered .no, .item .no.P, .item .no.D { display: grid; place-items: center; flex: none; grid-row: 1 / 3; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 16px; font-weight: 700; }
 .at .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at .name.full { white-space: normal; }
 .at .sub { white-space: nowrap; }
 .at .between > :last-child { flex: none; }
 .at.one .no { grid-row: 1; }
-.at .no.P { background: var(--pick); } .at .no.D { background: var(--drop); } .at .no.me { background: var(--ink); } .at .no.off { background: #68717e; }
+.no.P { background: var(--pick); } .no.D { background: var(--drop); } .at .no.me { background: var(--ink); } .at .no.off { background: #68717e; }
 .at .done { color: #14784a; }
 .at .seg { grid-column: 2; margin-top: 6px; }
 .at .leg { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 0 6px; font-size: 15px; line-height: 1.3; }
@@ -128,6 +128,8 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .place { font-size: 24px; font-weight: 700; line-height: 1.3; }
 /* 아주 긴 이름은 두 줄까지. 누르면 다 보인다. */
 .place:not(.full) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.numbered { display: flex; align-items: center; gap: 10px; }
+.numbered .place { min-width: 0; }
 .dest { display: grid; gap: 4px; padding: 10px 0 22px; }
 @media (max-height: 740px) { .dest { padding: 8px 0 16px; } }
 
