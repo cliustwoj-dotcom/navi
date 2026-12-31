@@ -1,6 +1,6 @@
 import { PRACTICE_ADDR, PRACTICE_PLACES, PRACTICE_START } from './places.js';
 import { addressIn, haversine, pastedLines, pickupsFirst } from './plan.js';
-import { fastest, guessTime, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
+import { fastest, guessTime, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, reordered, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec, plenty, usedToday } from './store.js';
 import { showSplash } from './splash.js';
 import { phoneIn, isAddress, searchPlaces, tmapLink } from './tmap.js';
@@ -1038,7 +1038,44 @@ views.list = () => {
   if (!state.plan) return views.home();
   const rows = remaining();
   return { view: [head('전체 순서', 'drive'), h('div', { class: 'body' }, h('div', { class: 'stops' }, doneRows(state.plan.day), stopRows(rows, state.plan.day), finishRow(finish())),
-    h('div', { class: 'foot' }, btn('지금 위치에서 다시 탐색', '', () => { if (ends) ends.start = HERE; startSearch(); })))] };
+    h('div', { class: 'foot' }, rows.length > 1 && btn('순서 바꾸기', 'main', () => { swapped = rows.map((r) => r.stop.id); go('swap'); }), btn('지금 위치에서 다시 탐색', '', () => { if (ends) ends.start = HERE; startSearch(); })))] };
+};
+// 운행 중에 남은 곳의 순서를 손으로 바꾼다. 완료한 곳은 움직이지 않는다.
+let swapped = null;
+views.swap = () => {
+  const { plan } = state;
+  if (!plan || !swapped) return views.home();
+  const rows = remaining();
+  const stops = swapped.map((id) => rows.find((r) => r.stop.id === id)?.stop);
+  if (stops.length !== rows.length || stops.includes(undefined)) return views.list(); // 그 사이 완료한 곳이 있다
+  const turned = (i) => { const next = stops.slice(); [next[i], next[i + 1]] = [next[i + 1], next[i]]; return next; };
+  const can = (i) => i >= 0 && i < stops.length - 1 && pickupsFirst(turned(i));
+  const move = (i, name, dir) => h('button', { type: 'button', 'aria-label': `${name} ${dir === 'up' ? '위로' : '아래로'}`, disabled: !can(i), onclick: () => { swapped = turned(i).map((s) => s.id); keepScroll(); } }, icon(dir));
+  const no = numbers(stops, doneDrops(plan.day));
+  const same = stops.every((s, i) => s.id === rows[i].stop.id);
+  const apply = () => {
+    const ids = swapped;
+    const mine = ++run;
+    app.replaceChildren(head('순서 바꾸기', 'list'), waiting('바꾼 순서로 길을 찾고 있어요'));
+    reordered(ids).then((result) => {
+      if (mine !== run || state.plan !== plan) return;
+      confirmPlan(result);
+      swapped = null;
+      persist();
+      go('drive', true);
+      toast('순서를 바꿨어요.');
+    }, (error) => {
+      if (mine !== run) return;
+      render();
+      toast(error.message);
+    });
+  };
+  return { view: [head('순서 바꾸기', 'list'), h('div', { class: 'body' },
+    h('p', { class: 'sub', style: 'padding-bottom:12px' }, '화살표를 눌러 먼저 갈 곳을 위로 올리세요.'),
+    stops.map((s, i) => h('div', { class: 'item', style: 'min-height:66px' }, h('span', { class: `no ${s.kind}` }, no[i]),
+      h('div', { class: 'grow' }, h('div', { style: 'font-size:15px' }, i === 0 ? h('b', { class: s.kind }, `다음 ${KIND[s.kind]}`) : h('span', { class: 'sub' }, KIND[s.kind])), h('div', { class: 'b cut', onclick: unfold }, s.place.name)),
+      h('div', { class: 'moves' }, move(i - 1, s.place.name, 'up'), move(i, s.place.name, 'down')))),
+    h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('취소', '', () => go('list')), btn('이 순서로 가기', 'main', apply, { disabled: same }))))] };
 };
 let shooting = false; // 카메라를 열어 둔 동안
 async function addPhoto(id, file) {

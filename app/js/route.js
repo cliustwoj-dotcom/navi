@@ -396,6 +396,18 @@ export function confirmPlan(draft) {
   }
 }
 
+// 운행 중에 남은 곳의 순서만 바꾼 경로. 순서를 새로 풀지 않아 시간표(하루 20번)는 쓰지 않는다.
+// 위치를 못 받으면 마지막으로 완료한 곳에서 출발하는 것으로 본다.
+export async function reordered(ids) {
+  const { plan } = state;
+  const all = stopsOf(plan.day);
+  const stops = ids.map((id) => all.find((s) => s.id === id));
+  const last = all.filter((s) => s.doneAt).sort((a, b) => b.doneAt - a.doneAt)[0];
+  const start = getKey() ? await currentPosition().catch(() => last?.place ?? plan.start) : last?.place ?? plan.start;
+  const matrix = roughMatrix([start, ...stops.map((s) => s.place), ...(plan.end ? [plan.end] : [])]);
+  return compareRoutes({ day: plan.day, departAt: null, ahead: false, stops, start, end: plan.end, matrix }, stops.map((_, i) => i));
+}
+
 // 다음 장소에 닿을 시간이 이미 지났으면 지금 닿는 것으로 보고 뒤의 시간도 함께 미룬다. 미리 짜 둔 경로는 그대로 둔다.
 function timesOf(plan) {
   const times = arrivals(plan.legs, plan.anchor);
