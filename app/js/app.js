@@ -350,7 +350,7 @@ let pastedFor = null; // 이 글을 붙여 넣던 주문
 let pasted = null; // 찾은 목록 [{ text, kind, place }]
 views.paste = () => {
   if (!editing) return views.home();
-  const input = h('textarea', { class: 'field', style: 'height:220px;line-height:1.75', 'aria-label': '주소', placeholder: '여기를 길게 눌러 붙여 넣으세요' });
+  const input = h('textarea', { class: 'field', style: 'line-height:1.75;resize:none', 'aria-label': '주소', placeholder: '여기를 길게 눌러 붙여 넣으세요' });
   input.value = pastedText;
   const find = btn('', 'main', () => findPasted(find));
   const count = () => {
@@ -359,10 +359,21 @@ views.paste = () => {
     find.textContent = n ? `주소 ${n}곳 찾기` : '주소 찾기';
     find.disabled = !n;
   };
-  input.addEventListener('input', count);
+  // 넣은 만큼 칸이 늘어난다. 키보드를 뺀 보이는 화면에서 아래 단추가 가려지지 않는 데까지만 늘고, 그다음은 칸 안에서 민다.
+  const screen = window.visualViewport ?? window;
+  const fit = () => {
+    if (!input.isConnected) return screen.removeEventListener('resize', fit);
+    const at = input.scrollTop;
+    const room = (window.visualViewport?.height ?? innerHeight) - (input.getBoundingClientRect().top + scrollY) - find.offsetHeight - 28;
+    input.style.height = '0';
+    input.style.height = `${Math.max(100, Math.min(room, Math.max(220, input.scrollHeight + 4)))}px`;
+    input.scrollTop = at;
+  };
+  screen.addEventListener('resize', fit);
+  input.addEventListener('input', () => { count(); fit(); });
   count();
-  return { view: [head('여러 주소 한 번에 등록하기', 'order', false), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '한 줄에 한 곳씩 넣어 주세요.'), input, h('div', { class: 'foot' }, find))],
-    after: () => { if (!pastedText) input.focus(); } };
+  return { view: [head('여러 주소 한 번에 등록하기', 'order', false), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '한 줄에 한 곳씩 넣어 주세요.'), input, h('div', { style: 'padding:12px 0 16px' }, find))],
+    after: () => { fit(); if (!pastedText) input.focus(); } };
 };
 async function findOne(text) {
   if (!getKey()) return PRACTICE_PLACES.find((p) => text.replace(/\s/g, '').includes(p.name)) ?? null;
