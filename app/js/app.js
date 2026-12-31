@@ -966,7 +966,7 @@ views.drive = () => {
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
         h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => newOrder()), btn('전체 순서', '', () => go('list'))))),
   ];
-  return { view, after: () => drawMap(box, [...donePins, ...pinsOf(rows, done), ...finishPin(finish())], plan.line) };
+  return { view, after: () => drawMap(box, [plan.start?.lat && { ...plan.start, kind: 'me', label: '출' }, ...donePins, ...pinsOf(rows, done), ...finishPin(finish())].filter(Boolean), plan.line) };
 };
 const stopIn = (id) => state.orders.flatMap((o) => o.stops).find((s) => s.id === id);
 // 잘못 누를 수 있어 어느 곳인지 보여 주고 한 번 더 묻는다. 완료하면 바로 TMAP이 열리기 때문이다.

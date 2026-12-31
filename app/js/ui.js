@@ -117,9 +117,12 @@ function makeMap(box, pins, line, big, view) {
     return marker;
   });
   const points = [...pins.map((p) => [p.lat, p.lon]), ...(line ?? [])];
-  if (view) m.setView(...view, { animate: false });
-  else if (points.length) m.fitBounds(points, { padding: big ? [40, 40] : [28, 28], maxZoom: 15 });
-  else m.setView([37.5665, 126.978], 11);
+  const fit = () => {
+    if (view) m.setView(...view, { animate: false });
+    else if (points.length) m.fitBounds(points, { padding: big ? [40, 40] : [28, 28], maxZoom: 15, animate: false });
+    else m.setView([37.5665, 126.978], 11);
+  };
+  fit();
   // 밀려난 번호는 가는 선과 점으로 실제 자리를 알려 준다. 확대하면 자리를 다시 잡는다.
   const leads = L.layerGroup().addTo(m);
   const place = () => {
@@ -137,6 +140,19 @@ function makeMap(box, pins, line, big, view) {
   };
   place();
   m.on('zoomend', place);
+  // 지도 칸의 높이가 나중에 바뀌면 아래쪽 번호가 잘리므로 다시 맞춘다. 직접 옮긴 지도는 보던 자리를 지킨다.
+  let touched = false;
+  m.on('dragstart', () => { touched = true; });
+  box.addEventListener('touchstart', (e) => { if (e.touches.length > 1) touched = true; }, { passive: true });
+  const watch = new ResizeObserver(() => {
+    const old = m.getSize();
+    m.invalidateSize({ animate: false });
+    if (old.equals(m.getSize())) return;
+    if (!touched) fit();
+    place();
+  });
+  watch.observe(box);
+  m.on('unload', () => watch.disconnect());
   return m;
 }
 
