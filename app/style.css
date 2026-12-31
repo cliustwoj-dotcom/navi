@@ -76,6 +76,9 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .map { flex: none; z-index: 0; background: #e9edf2; font: inherit; }
 .pin { display: flex; align-items: center; justify-content: center; border: 2.5px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px #0006; color: #fff; font-size: 14px; font-weight: 700; }
 .pin.P { background: var(--pick); color: #fff; } .pin.D { background: var(--drop); color: #fff; } .pin.me { background: var(--ink); } .pin.end { background: var(--ink); } .pin.off { background: #68717e; }
+/* 완료한 곳은 초록 체크를 붙여 번호가 없는 곳과 헷갈리지 않게 한다. */
+.pin.off { position: relative; }
+.pin.off::after { content: '✓'; position: absolute; right: -7px; top: -7px; width: 16px; height: 16px; border-radius: 50%; background: #14784a; color: #fff; font-size: 11px; line-height: 16px; text-align: center; box-shadow: 0 0 0 1.5px #fff; }
 
 .item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 0; border: 0; border-top: 1px solid var(--line); background: none; font-size: 17px; text-align: left; }
 .item .no { flex: none; width: 24px; font-weight: 700; }
@@ -108,7 +111,8 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .at .sub { white-space: nowrap; }
 .at .between > :last-child { flex: none; }
 .at.one .no { grid-row: 1; }
-.at .no.P { background: var(--pick); } .at .no.D { background: var(--drop); } .at .no.me { background: var(--ink); }
+.at .no.P { background: var(--pick); } .at .no.D { background: var(--drop); } .at .no.me { background: var(--ink); } .at .no.off { background: #68717e; }
+.at .done { color: #14784a; }
 .at .seg { grid-column: 2; margin-top: 6px; }
 .at .leg { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 0 6px; font-size: 15px; line-height: 1.3; }
 .way { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--soft); font-size: 16px; text-align: center; }
