@@ -2,7 +2,7 @@ import { PRACTICE_ADDR, PRACTICE_PLACES, PRACTICE_START } from './places.js';
 import { addressIn, haversine, pastedLines, pickupsFirst } from './plan.js';
 import { fastest, guessTime, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec, plenty, usedToday } from './store.js';
-import { searchPlaces, tmapLink } from './tmap.js';
+import { phoneIn, searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
 const app = document.getElementById('app');
@@ -475,7 +475,7 @@ views.found = () => {
 views.search = () => {
   if (!target) return views.home();
   const list = h('div', { 'aria-live': 'polite' });
-  const input = h('input', { class: 'field', type: 'search', enterkeyhint: 'search', 'aria-label': '주소나 상호', placeholder: '주소나 상호', autocomplete: 'off' });
+  const input = h('input', { class: 'field', type: 'search', enterkeyhint: 'search', 'aria-label': '주소, 상호, 전화번호', placeholder: '주소, 상호, 전화번호', autocomplete: 'off' });
   const choose = (place) => { target.set(tidy(place)); go(target.back); };
   const show = (places, title) => list.replaceChildren(
     title ? h('div', { class: 'sub', style: 'padding-bottom:8px' }, title) : '',
@@ -501,7 +501,7 @@ views.search = () => {
     list.replaceChildren(h('p', { class: 'sub' }, '찾는 중이에요…'));
     try {
       const found = await searchPlaces(getKey(), text);
-      if (mine === turn) show(found, found.length ? '' : '찾은 곳이 없어요. 도로명 주소나 다른 이름으로 찾아 보세요.');
+      if (mine === turn) show(found, found.length ? '' : phoneIn(text) ? '이 번호로 등록된 곳이 없어요. 주소나 상호로 찾아 보세요.' : '찾은 곳이 없어요. 도로명 주소나 다른 이름으로 찾아 보세요.');
     } catch (error) {
       if (mine === turn) list.replaceChildren(h('p', { class: 'warn' }, error.message));
     }

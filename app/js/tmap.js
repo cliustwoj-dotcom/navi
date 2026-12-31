@@ -99,8 +99,15 @@ function poiAddress(p) {
   return [p.upperAddrName, p.middleAddrName, p.lowerAddrName, p.detailAddrName, lot].filter(Boolean).join(' ');
 }
 
-async function searchPois(key, text) {
-  const data = await call(key, 'pois', { query: { searchKeyword: text, count: '10', reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO' } });
+// 전화번호만 친 글이면 숫자만 돌려준다. 1588-1234 같은 대표번호도 받는다. 아니면 null
+export function phoneIn(text) {
+  if (/[^\d\s\-.()+]/.test(text)) return null;
+  const digits = text.replace(/\D/g, '').replace(/^820?/, '0');
+  return /^(?:0\d{8,11}|1[5-9]\d{6})$/.test(digits) ? digits : null;
+}
+
+async function searchPois(key, text, phone = false) {
+  const data = await call(key, 'pois', { query: { searchKeyword: text, ...(phone && { searchType: 'telno' }), count: '10', reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO' } });
   return (data?.searchPoiInfo?.pois?.poi ?? []).map((p) => ({
     name: p.name,
     addr: poiAddress(p),
@@ -134,6 +141,14 @@ async function searchAddress(key, text) {
 
 // 상호와 주소를 함께 찾는다. 숫자가 들어 있으면 주소 검색 결과를 앞에 둔다.
 export async function searchPlaces(key, text) {
+  const phone = phoneIn(text);
+  if (phone) {
+    const found = await searchPois(key, phone, true).catch((error) => {
+      if (error.status === 400) return []; // 없는 번호
+      throw error;
+    });
+    return mergeSame(found.filter((p) => p.lat && p.lon));
+  }
   const jobs = [searchPois(key, text)];
   if (/\d/.test(text)) jobs.unshift(searchAddress(key, text));
   const results = await Promise.allSettled(jobs);
