@@ -1005,21 +1005,16 @@ views.list = () => {
     h('div', { class: 'foot' }, btn('지금 위치에서 다시 탐색', '', () => { if (ends) ends.start = HERE; startSearch(); })))] };
 };
 let shooting = false; // 카메라를 열어 둔 동안
-// 사진을 줄여 이 휴대폰에 넣고 이름표를 돌려준다. 새로 그려 넣으므로 찍은 곳 같은 정보는 남지 않는다.
-async function keepPhoto(file, size, quality = 0.8) {
-  const image = await createImageBitmap(file);
-  const scale = Math.min(1, size / Math.max(image.width, image.height));
-  const canvas = h('canvas', { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  const photo = newId();
-  await putPhoto(photo, canvas.toDataURL('image/jpeg', quality));
-  return photo;
-}
 async function addPhoto(id, file) {
   shooting = false;
   if (!file) return;
   try {
-    const photo = await keepPhoto(file, 1280);
+    const image = await createImageBitmap(file);
+    const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
+    const canvas = h('canvas', { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const photo = newId();
+    await putPhoto(photo, canvas.toDataURL('image/jpeg', 0.8));
     stopIn(id).photos.push(photo);
     persist();
     toast('사진을 저장했어요.');
@@ -1226,57 +1221,8 @@ views.settings = () => {
     window.top === window && line('사용법', '그림으로 보는 설치와 사용 방법', () => { location.href = 'guide.html'; }),
     line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
     section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
-    splashSection(),
     section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
 };
-// ---- 시작 사진 ---- 사진은 인터넷에 올리지 않고 이 휴대폰에서만 골라 쓴다.
-function splashSection() {
-  const { splash } = state;
-  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: (e) => setSplash(e.target.files[0]) });
-  const about = '앱을 열 때 잠깐 보여 줘요. 사진은 이 휴대폰에만 있어요.';
-  if (!splash.photo) return section('시작 사진', about, file, btn([icon('camera'), '사진 고르기'], '', () => file.click()));
-  const img = h('img', { alt: '고른 사진' });
-  getPhoto(splash.photo).then((data) => { if (data) img.src = data; }).catch(() => {});
-  return section('시작 사진', about, picks([['켜기', true], ['끄기', false]], splash.on, (v) => { splash.on = v; }),
-    h('div', { class: 'splash-row' }, file, h('button', { type: 'button', 'aria-label': '사진 미리 보기', onclick: showSplash }, img), btn('사진 바꾸기', '', () => file.click()), btn('사진 빼기', '', dropSplash)));
-}
-async function setSplash(file) {
-  if (!file) return;
-  try {
-    const old = state.splash.photo;
-    state.splash = { on: true, photo: await keepPhoto(file, 2400, 0.92) };
-    persist();
-    if (old) deletePhoto(old).catch(() => {});
-    keepScroll();
-    showSplash();
-  } catch {
-    toast('이 사진은 쓸 수 없어요. 다른 사진을 골라 주세요.');
-  }
-}
-async function dropSplash() {
-  if (!await ask('시작 사진을 뺄까요?', '갤러리에 있는 사진은 그대로 있어요.', '사진 빼기')) return;
-  deletePhoto(state.splash.photo).catch(() => {});
-  state.splash = { on: true, photo: null };
-  persist();
-  keepScroll();
-}
-// 사진이 잘리지 않게 통째로 보여 주고, 남는 자리는 같은 사진을 흐리게 깐다. 휴대폰 화면에 맞춰 만든 이미지는 꽉 채운다. 누르면 바로 넘어간다.
-async function showSplash() {
-  const box = h('div', { class: 'splash', role: 'img', 'aria-label': '시작 사진', onclick: () => box.remove() });
-  document.body.append(box);
-  const late = setTimeout(() => box.remove(), 1500); // 사진을 못 읽어도 앱을 막지 않는다
-  try {
-    const src = await getPhoto(state.splash.photo);
-    const img = h('img', { class: 'whole', src, alt: '' });
-    await img.decode();
-    if (!box.isConnected) return;
-    clearTimeout(late);
-    const fit = (img.naturalWidth / img.naturalHeight) / (box.clientWidth / box.clientHeight);
-    if (fit > 0.88 && fit < 1.14) img.style.objectFit = 'cover';
-    box.append(h('img', { class: 'blur', src, alt: '' }), img);
-    setTimeout(() => { box.classList.add('out'); setTimeout(() => box.remove(), 250); }, 1500);
-  } catch { box.remove(); }
-}
 async function backup() {
   try {
     const name = `네비-백업-${dayKey()}.json`;
@@ -1334,11 +1280,9 @@ document.addEventListener('visibilitychange', () => {
 if (!document.querySelector('link[href*="fonts.googleapis"]')) document.head.append(h('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap' }));
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-// 새로 열 때만 보여 준다. 새로고침하거나 운행하던 화면으로 바로 돌아올 때는 건너뛴다.
-try {
-  if (state.splash.on && state.splash.photo && !sessionStorage.getItem('navi.opened') && location.hash !== '#drive') showSplash();
-  sessionStorage.setItem('navi.opened', '1');
-} catch { /* 저장을 막아 둔 브라우저 */ }
+// 잠깐 있었던 시작 사진 기능이 이 휴대폰에 남긴 사진을 지운다.
+if (state.splash?.photo) deletePhoto(state.splash.photo).catch(() => {});
+if (state.splash && delete state.splash) save();
 editing = loadEditing();
 showInstall();
 render();
