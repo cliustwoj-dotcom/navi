@@ -1204,11 +1204,10 @@ views.settings = () => {
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => restore(e.target.files[0]) });
   return { view: [head('설정', 'home'), h('div', { class: 'body', style: 'padding-bottom:32px' },
     line('내 차', `${spec}, 유료도로는 ${state.toll.limit}분 이상 빠르면 추천`, () => go('car')),
-    line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
     line('차고지', state.garage?.name ?? '정하지 않음', () => { settingUp = false; go('garage'); }),
+    line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
     canInstall() && line('홈 화면에 추가', '앱처럼 아이콘으로 열기', install),
     window.top === window && line('사용법', '그림으로 보는 설치와 사용 방법', () => { location.href = 'guide.html'; }),
-    line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
     section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
     section('시작 그림', '앱을 켤 때 응원 그림을 3초 보여 줘요. 누르면 바로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.opening, (v) => { state.opening = v; })),
     section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
@@ -1234,17 +1233,6 @@ async function restore(file) {
     toast(error instanceof SyntaxError ? '네비 백업 파일이 아니에요.' : error.message);
   }
 }
-
-views.tips = () => {
-  const row = (a, b) => h('div', { class: 'item' }, h('span', { class: 'grow' }, a), h('b', null, b));
-  const back = draft ? 'compare' : 'settings';
-  return { view: [head('통행료 팁', back), h('div', { class: 'body', style: 'padding-bottom:32px' },
-    section('출퇴근 할인', null, h('p', { class: 'sub', style: 'padding-bottom:8px' }, '평일에 하이패스로 도로공사 구간 20km 미만을 갈 때. 신청하지 않아도 돼요.'), row('05~07시, 20~22시', '50% 할인'), row('07~09시, 18~20시', '20% 할인')),
-    section('심야 할인', null, h('p', { class: 'sub', style: 'padding-bottom:8px' }, '영업용 화물차만. 영업소에서 신청해야 해요.'), row('21~06시', '30% 또는 50% 할인'),
-      h('p', { class: 'sub', style: 'border-top:1px solid var(--line);padding-top:8px' }, '밤에 달린 시간의 비율에 따라 달라져요. 2028년 12월 31일까지 연장됐다는 기사가 나왔어요. 신청할 때 도로공사에 한 번 더 확인하세요.')),
-    h('div', { class: 'panel dark', style: 'margin-top:24px' }, h('b', { style: 'font-size:18px' }, '둘 중 하나만 받을 수 있어요'), h('p', null, '봉고3가 심야할인을 신청하면 출퇴근 할인은 받을 수 없어요. 주로 일하는 시간에 맞춰 고르세요.')),
-    h('p', { class: 'sub', style: 'padding-top:14px' }, '앱의 통행료는 예상 금액이에요. 문의: 한국도로공사 ', h('a', { href: 'tel:15882504' }, '1588-2504')))] };
-};
 
 // ---- 시작 ----
 let shown = '';

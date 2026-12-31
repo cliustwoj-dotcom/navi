@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, tollTip, fixName, pastedLines, addressIn } from '../app/js/plan.js';
+import { arrivals, buildConstraints, chooseRoute, dueTime, lateMinutes, pickupsFirst, scaleLegs, startDelivery, fixName, pastedLines, addressIn } from '../app/js/plan.js';
 import { solveRoute } from '../app/js/solver.js';
 import { routeThrough, searchPlaces, tmapLink } from '../app/js/tmap.js';
 
@@ -101,14 +101,6 @@ test('도착 시간과 늦는 시간', () => {
   // 전날 낮에 미리 등록한 새벽 시각은 주문 날짜의 새벽이다.
   assert.equal(new Date(dueTime('05:30', '2026-12-26', noon)).getDate(), 26);
   assert.equal(lateMinutes(null, b), 0);
-});
-
-test('통행료 팁은 시간과 등록 상태를 따른다', () => {
-  const at = (h) => new Date(2026, 11, 25, h, 0);
-  assert.match(tollTip(at(6)), /50%/);
-  assert.match(tollTip(at(19)), /20%/);
-  assert.match(tollTip(at(23)), /05시부터/);
-  assert.match(tollTip(new Date(2026, 11, 26, 6, 0)), /평일에만/);
 });
 
 test('TMAP 주소는 기기에 맞게 만든다', () => {
