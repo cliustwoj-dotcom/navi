@@ -203,3 +203,8 @@ select.field { font-family: inherit; font-weight: 700; color: inherit; }
 .splash-time { font-size: 54px; font-weight: 700; line-height: 1.15; }
 .splash-say { padding-top: 22px; font-size: 33px; font-weight: 700; line-height: 1.32; }
 .splash .splash-by { position: absolute; right: 0; bottom: 36px; left: 0; font-size: 19px; font-weight: 700; }
+
+/* 이번 구간의 길과 통행료를 안내 단추 안에 함께 적는다. */
+.btn.go:has(small) { flex-direction: column; gap: 2px; padding-block: 12px; }
+.btn.go small { font-size: 17px; font-weight: 500; }
+.dest .place:not(.full) { -webkit-line-clamp: 3; }

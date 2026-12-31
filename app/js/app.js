@@ -941,8 +941,9 @@ views.drive = () => {
   const no = (stop, i) => h('span', { class: `no ${stop.kind}` }, String(done + i));
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
   const donePins = finishedStops(plan.day).map(({ stop, no }) => ({ ...stop.place, kind: stop.kind, off: true, label: no }));
+  const sameAddr = stop.place.name.startsWith(stop.place.addr); // 이름이 곧 주소면 아래에 또 적지 않는다
   // 이름이 두 줄이거나 안내 칸이 더 있으면 그만큼 지도를 줄여, 그다음 장소까지 한 화면에 보이게 한다.
-  const box = mapBox(220, 487 + (stop.place.name.length > 13 ? 32 : 0) + (wayText(way) ? 74 : 0) + (plan.undo ? 44 : 0));
+  const box = mapBox(220, 487 + (stop.place.name.length > 32 ? 62 : stop.place.name.length > 13 ? 32 : 0) - (sameAddr ? 26 : 0) + (wayText(way) ? (getKey() ? 16 : 66) : 0) + (plan.undo ? 44 : 0));
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
   const view = [
     h('header', { class: 'head', style: 'padding-left:8px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '오늘 화면으로', onclick: () => go('home') }, icon('back')),
@@ -950,7 +951,7 @@ views.drive = () => {
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
-      h('div', { class: 'dest' }, h('div', { class: 'numbered' }, no(stop, 1), h('div', { class: 'place', onclick: unfold }, stop.place.name)), h('div', { class: 'sub' }, stop.place.addr)),
+      h('div', { class: 'dest' }, h('div', { class: 'numbered' }, no(stop, 1), h('div', { class: 'place', onclick: unfold }, stop.place.name)), !sameAddr && h('div', { class: 'sub' }, stop.place.addr)),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       vehicleSpec(plan.day).loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec(plan.day).height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
@@ -958,8 +959,9 @@ views.drive = () => {
       next && h('div', { class: 'item' }, no(next.stop, 2), h('span', { class: 'grow' }, h('small', null, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
-        wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), getKey() ? `TMAP이 ${guideName(way)} 길로 열려요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
-        h('a', { class: 'btn go big', href: openTmap(stop.place, way) }, 'TMAP으로 안내'),
+        // 키가 없으면 고른 길을 TMAP에 넘기지 못하니 직접 고르라고 알려 준다.
+        wayText(way) && !getKey() && h('p', { class: 'way' }, `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
+        h('a', { class: 'btn go big', href: openTmap(stop.place, way) }, 'TMAP으로 안내', wayText(way) && h('small', null, `이번 구간: ${wayText(way)}`)),
         h('div', { class: 'small-big' }, file, btn([icon('camera'), stop.photos.length ? `사진 ${stop.photos.length}장` : '사진 (선택)'], 'big', () => { shooting = true; file.click(); }, { style: 'font-size:16px;padding:8px 4px;gap:6px' }),
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
         h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => newOrder()), btn('전체 순서', '', () => go('list'))))),
