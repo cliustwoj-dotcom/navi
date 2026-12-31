@@ -2,6 +2,7 @@ import { PRACTICE_ADDR, PRACTICE_PLACES, PRACTICE_START } from './places.js';
 import { addressIn, haversine, pastedLines, pickupsFirst } from './plan.js';
 import { fastest, guessTime, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec, plenty, usedToday } from './store.js';
+import { showSplash } from './splash.js';
 import { phoneIn, searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
@@ -1221,6 +1222,7 @@ views.settings = () => {
     window.top === window && line('사용법', '그림으로 보는 설치와 사용 방법', () => { location.href = 'guide.html'; }),
     line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
     section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
+    section('시작 그림', '앱을 켤 때 응원 그림을 2초 보여 줘요. 누르면 바로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.opening, (v) => { state.opening = v; })),
     section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
 };
 async function backup() {
@@ -1283,7 +1285,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // 잠깐 있었던 시작 사진 기능이 이 휴대폰에 남긴 사진을 지운다.
 if (state.splash?.photo) deletePhoto(state.splash.photo).catch(() => {});
 if (state.splash && delete state.splash) save();
+// 새로 켤 때만 보여 준다. 새로고침하거나 운행 화면으로 바로 돌아올 때는 건너뛴다.
+let opened = false;
+try {
+  opened = Boolean(sessionStorage.getItem('navi.opened'));
+  sessionStorage.setItem('navi.opened', '1');
+} catch { /* 저장을 막아 둔 브라우저 */ }
 editing = loadEditing();
+if (state.opening && !opened && here() !== 'drive') showSplash();
 showInstall();
 render();
 follow();

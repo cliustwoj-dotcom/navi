@@ -23,6 +23,7 @@ const DEFAULTS = {
   garage: null,
   garageText: '',
   autoOpen: true,
+  opening: true, // 켤 때 응원 그림을 보여 줄지
   tmapVia: null, // 고른 길까지 TMAP에 넘기는 방법. 휴대폰에서 시험해 맞았을 때만 정한다
   orders: [],
   plan: null, // 지금 운행 중인 경로
