@@ -192,7 +192,6 @@ const nextNo = (day) => Math.max(0, ...ordersOn(day).map((o) => o.no)) + 1;
 const dateText = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`;
 const newStop = (k) => ({ id: newId(), kind: k, place: null, deadline: null, pos: null, memo: '', doneAt: null, photos: [] });
 function newOrder(day = workDay()) {
-  addedOnRoad = false;
   if (!editing?.isNew) editing = loadEditing();
   if (editing?.order.date === day) return go('order'); // 쓰던 주문서
   editing = { isNew: true, order: { id: newId(), no: nextNo(day), date: day, createdAt: Date.now(), stops: [newStop('P'), newStop('D')] } };
@@ -250,7 +249,9 @@ views.order = () => {
       h('div', { class: 'foot' },
         !ready && order.stops.some((s) => s.place) && h('p', { class: 'warn', role: 'status', style: 'padding-bottom:8px;text-align:center' }, '배송 장소를 한 곳 이상 넣어 주세요'),
         searchable
-        ? h('div', { class: 'small-big' }, btn('저장만', '', () => saveOrder(false), { disabled: !ready }), btn('경로 탐색', 'main', () => saveOrder(true), { disabled: !ready }))
+        // 운행 중에 새로 넣는 주문은 바로 탐색해서 순서에 넣는다. "저장만"은 없다.
+        ? isNew && state.plan?.day === order.date ? btn('경로 탐색', 'main', () => saveOrder(true), { disabled: !ready })
+        : h('div', { class: 'small-big' }, btn('저장만', '', () => saveOrder(false), { disabled: !ready }), btn('경로 탐색', 'main', () => saveOrder(true), { disabled: !ready }))
         : btn('주문 저장', 'main', () => saveOrder(false), { disabled: !ready }))),
   ] };
 };
@@ -300,7 +301,6 @@ function dropEditing() {
   editing = null;
   keepEditing();
 }
-let addedOnRoad = false; // 운행 화면의 "주문 추가"로 시작한 주문서
 function saveOrder(search) {
   const { order, isNew } = editing;
   const others = pendingOf(order.date).filter((s) => s.orderId !== order.id).length;
@@ -324,9 +324,7 @@ function saveOrder(search) {
   persist();
   if (search) return startSearch(order.date, true);
   toast(`주문 ${order.no}번을 저장했어요.`);
-  // 운행 중에 추가한 주문이면 운행 화면으로 돌아가 순서에 넣게 한다.
-  go(addedOnRoad && state.plan?.day === order.date ? 'drive' : 'home');
-  addedOnRoad = false;
+  go('home');
 }
 // 확정한 경로에 남아 있던 픽업을 주문서에서 완료로 바꾸면 그 경로에서도 뺀다.
 const plansOf = (order) => [state.plan?.day === order.date && state.plan, state.plans[order.date]].filter(Boolean);
@@ -984,7 +982,7 @@ views.drive = () => {
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       vehicleSpec(plan.day).loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec(plan.day).height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
-      (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `순서에 없는 곳 ${added}곳` : '주문이 바뀌었어요', added ? link('순서에 넣기', openSwap) : link('경로 다시 탐색', () => startSearch())),
+      (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `순서에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', () => startSearch())),
       next && h('div', { class: 'item' }, no(next.stop, 1), h('span', { class: 'grow' }, h('small', null, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
@@ -993,7 +991,7 @@ views.drive = () => {
         h('a', { class: 'btn go big', href: openTmap(stop.place, way) }, 'TMAP으로 안내', wayText(way) && h('small', null, `이번 구간: ${wayText(way)}`)),
         h('div', { class: 'small-big' }, file, btn([icon('camera'), stop.photos.length ? `사진 ${stop.photos.length}장` : '사진 (선택)'], 'big', () => { shooting = true; file.click(); }, { style: 'font-size:16px;padding:8px 4px;gap:6px' }),
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
-        h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => { newOrder(); addedOnRoad = true; }), btn('전체 순서', '', () => go('list'))))),
+        h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => newOrder()), btn('전체 순서', '', () => go('list'))))),
   ];
   return { view, after: () => drawMap(box, [plan.start?.lat && { ...plan.start, kind: 'me', label: '출' }, ...donePins, ...pinsOf(rows, plan.day), ...finishPin(finish())].filter(Boolean), plan.line) };
 };
@@ -1045,7 +1043,7 @@ views.list = () => {
   const rows = remaining();
   const added = addedStops();
   return { view: [head('전체 순서', 'drive'), h('div', { class: 'body' }, h('div', { class: 'stops' }, doneRows(state.plan.day), stopRows(rows, state.plan.day), finishRow(finish())),
-    added.length > 0 && h('p', { class: 'note b' }, `아직 순서에 없는 곳이 ${added.length}곳 있어요. "순서 바꾸기"를 눌러 넣으세요.`),
+    added.length > 0 && h('p', { class: 'note b' }, `아직 순서에 없는 곳이 ${added.length}곳 있어요. 다시 탐색하면 순서에 들어가요.`),
     h('div', { class: 'foot' }, rows.length + added.length > 1 && btn('순서 바꾸기', 'main', openSwap), btn('지금 위치에서 다시 탐색', '', () => { if (ends) ends.start = HERE; startSearch(); })))] };
 };
 // 운행 중에 남은 곳의 순서를 손으로 바꾼다. 완료한 곳은 움직이지 않는다.
