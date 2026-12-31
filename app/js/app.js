@@ -204,14 +204,13 @@ views.order = () => {
   const drops = order.stops.filter((s) => s.kind === 'D');
   const [pickup] = order.stops;
   const ready = drops.some((s) => s.place); // 픽업은 비워 둘 수 있다
-  const firstEmpty = !ready && order.stops.find((s) => !s.place);
   const searchable = order.date >= workDay() && order.stops.some((s) => !s.doneAt);
   const remove = (stop) => { order.stops.splice(order.stops.indexOf(stop), 1); keepScroll(); };
   const chip = (text, on, onclick) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Boolean(on)), onclick }, text);
   const way = endsOf(order.date);
   const stopBox = (stop) => {
     if (!stop.place) {
-      return h('button', { type: 'button', class: `slot ${stop.kind}${stop === firstEmpty ? ' next' : ''}`, onclick: () => pickPlace(stop) }, kind(stop.kind), h('span', { class: 'grow' }, `${KIND[stop.kind]}할 곳을 찾으세요`), icon('search'));
+      return h('button', { type: 'button', class: `slot ${stop.kind}`, onclick: () => pickPlace(stop) }, kind(stop.kind), h('span', { class: 'grow' }, `${KIND[stop.kind]}할 곳을 찾으세요`), icon('search'));
     }
     const setPos = (pos) => { stop.pos = stop.pos === pos ? null : pos; keepScroll(); };
     return h('div', { class: 'stop' },
@@ -232,17 +231,17 @@ views.order = () => {
   return { view: [
     head('주문 등록', 'home'),
     h('div', { class: 'body' },
+      searchable && h('div', { class: 'ends-top' }, h('div', { class: 'ends-box' }, h('div', { class: 'ends-line' }, h('span', { class: 'cut' }, '출발 ', h('b', null, startName(way.start))), h('span', { class: 'cut' }, h('b', null, '→'), ' 도착 ', h('b', null, endName(way.end)))),
+          h('button', { type: 'button', class: 'chip', 'aria-label': '출발과 도착 변경', onclick: () => chooseEnds({ ...way, day: order.date, back: 'order', yes: '확인', done: keepScroll }) }, '변경'))),
       h('div', { class: 'between', style: 'margin:4px 0 12px' }, h('h2', { style: 'font-size:20px' }, `${order.date === workDay() ? '' : `${dateText(order.date)} `}주문 ${order.no}`),
         !isNew && link('주문 삭제', removeOrder)),
-      searchable && btn('여러 주소 붙여넣기', '', () => { pasted = null; if (pastedFor !== order.id) pastedText = ''; pastedFor = order.id; go('paste'); }),
+      searchable && btn('여러 주소 한 번에 등록하기', '', () => { pasted = null; if (pastedFor !== order.id) pastedText = ''; pastedFor = order.id; go('paste'); }),
       h('h2', { class: 'group' }, '픽업 장소', !pickup.place && h('span', { class: 'sub', style: 'font-weight:400' }, ' 없으면 비워 두세요')), stopBox(pickup),
       h('h2', { class: 'group' }, `배송 장소 ${drops.filter((s) => s.place).length}곳`),
       h('div', { class: 'stack' }, drops.map(stopBox),
         drops.every((s) => s.place) && btn([icon('plus'), '배송 장소 추가'], '', () => { const s = newStop('D'); order.stops.push(s); pickPlace(s); })),
       h('div', { class: 'foot' },
         !ready && order.stops.some((s) => s.place) && h('p', { class: 'warn', role: 'status', style: 'padding-bottom:8px;text-align:center' }, '배송 장소를 한 곳 이상 넣어 주세요'),
-        searchable && h('div', { class: 'ends-box' }, h('div', { class: 'ends-line' }, h('span', { class: 'cut' }, '출발 ', h('b', null, startName(way.start))), h('span', { class: 'cut' }, h('b', null, '→'), ' 도착 ', h('b', null, endName(way.end)))),
-          h('button', { type: 'button', class: 'chip', 'aria-label': '출발과 도착 변경', onclick: () => chooseEnds({ ...way, day: order.date, back: 'order', yes: '확인', done: keepScroll }) }, '변경')),
         searchable
         ? h('div', { class: 'small-big' }, btn('저장만', '', () => saveOrder(false), { disabled: !ready }), btn('경로 탐색', 'main', () => saveOrder(true), { disabled: !ready }))
         : btn('주문 저장', 'main', () => saveOrder(false), { disabled: !ready }))),
@@ -345,7 +344,7 @@ async function removeOrder() {
   go('home');
 }
 
-// ---- 여러 주소 붙여넣기 ----
+// ---- 여러 주소 한 번에 등록하기 ----
 let pastedText = '';
 let pastedFor = null; // 이 글을 붙여 넣던 주문
 let pasted = null; // 찾은 목록 [{ text, kind, place }]
@@ -362,7 +361,7 @@ views.paste = () => {
   };
   input.addEventListener('input', count);
   count();
-  return { view: [head('여러 주소 붙여넣기', 'order'), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '한 줄에 한 곳씩 넣어 주세요.'), input, h('div', { class: 'foot' }, find))],
+  return { view: [head('여러 주소 한 번에 등록하기', 'order', false), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '한 줄에 한 곳씩 넣어 주세요.'), input, h('div', { class: 'foot' }, find))],
     after: () => { if (!pastedText) input.focus(); } };
 };
 async function findOne(text) {
