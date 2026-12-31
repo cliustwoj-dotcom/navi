@@ -45,7 +45,9 @@ a { color: inherit; }
 .got { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .who { flex: 1; min-height: 50px; padding: 0; border: 0; background: none; font-size: 17px; text-align: left; }
 .who span { display: block; font-size: 15px; }
-.maybe { display: grid; gap: 4px; justify-items: center; flex: none; }
+/* 빼기는 잘못 적은 주소 옆에, 맞아요는 비슷한 주소 옆에 온다. */
+.maybe { display: flex; flex-direction: column; justify-content: space-between; align-items: center; align-self: stretch; flex: none; }
+.maybe:has(:only-child) { justify-content: center; }
 .got .seg { flex: none; width: 132px; margin: 0; }
 .got .leg { min-height: 44px; font-size: 15px; }
 .got .leg.P[aria-pressed=true] { background: var(--pick); color: #fff; }

@@ -471,7 +471,7 @@ views.found = () => {
       !r.place && r.maybe && h('span', { class: 'cut' }, '혹시 ', h('b', null, r.maybe.name)),
       !r.place && r.maybe && h('span', { class: 'cut sub' }, r.maybe.addr),
       r.place && isFar(r.place) && h('span', { class: 'warn' }, '다른 곳과 멀어요. 주소를 확인하세요')),
-    !r.place ? h('div', { class: 'maybe' }, r.maybe && h('button', { type: 'button', class: 'chip', onclick: () => { r.place = r.maybe; r.maybe = null; keepScroll(); } }, '맞아요'), link('빼기', () => drop(r)))
+    !r.place ? h('div', { class: 'maybe' }, link('빼기', () => drop(r)), r.maybe && h('button', { type: 'button', class: 'chip', onclick: () => { r.place = r.maybe; r.maybe = null; keepScroll(); } }, '맞아요'))
       : !pickup.doneAt && h('div', { class: 'seg', role: 'group', 'aria-label': r.place.name }, seg('픽업', r.kind === 'P', () => setPickup(i), 'P'), seg('배송', r.kind === 'D', () => { if (r.kind === 'P') setPickup(-1); }, 'D')));
   const hint = pickup.doneAt ? '픽업을 마친 주문이라 모두 배송으로 넣어요.' : at < 0 ? (pickup.place ? `픽업은 지금처럼 ${pickup.place.name}이에요.` : '픽업 없이 배송만 넣어요. 픽업은 다음 화면에서 넣을 수 있어요.')
     : pickup.place ? `지금 픽업(${pickup.place.name})이 바뀌어요.` : '픽업은 한 곳만 고를 수 있어요.';
@@ -967,7 +967,7 @@ views.drive = () => {
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
   const donePins = finishedStops(plan.day).map(({ stop, no }) => ({ ...stop.place, kind: stop.kind, off: true, label: no }));
   // 이름이 두 줄이거나 안내 칸이 더 있으면 그만큼 지도를 줄여, 그다음 장소까지 한 화면에 보이게 한다.
-  const box = mapBox(220, 487 + (stop.place.name.length > 13 ? 32 : 0) + (wayText(way) ? 74 : 0) + (plan.undo ? 44 : 0));
+  const box = mapBox(220, 487 + (stop.place.name.length > 13 ? 32 : 0) + (wayText(way) ? 74 : 0) + (plan.undo ? 60 : 0));
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => addPhoto(stop.id, e.target.files[0]) });
   const view = [
     h('header', { class: 'head', style: 'padding-left:8px' }, h('button', { type: 'button', class: 'icon', 'aria-label': '오늘 화면으로', onclick: () => go('home') }, icon('back')),
