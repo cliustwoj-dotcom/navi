@@ -350,12 +350,20 @@ let pastedFor = null; // 이 글을 붙여 넣던 주문
 let pasted = null; // 찾은 목록 [{ text, kind, place }]
 views.paste = () => {
   if (!editing) return views.home();
-  const input = h('textarea', { class: 'field', style: 'line-height:1.75;resize:none', 'aria-label': '주소', placeholder: '여기를 길게 눌러 붙여 넣으세요' });
+  const input = h('textarea', { class: 'field', 'aria-label': '주소', placeholder: '여기를 길게 눌러 붙여 넣으세요' });
   input.value = pastedText;
   const find = btn('', 'main', () => findPasted(find));
+  // 글자 뒤에 똑같은 글을 안 보이게 깔아, 줄이 넘어가도 곳마다 번호가 하나씩만 붙게 한다.
+  const rows = h('div');
+  const slide = () => { rows.style.transform = `translateY(${-input.scrollTop}px)`; };
   const count = () => {
     pastedText = input.value;
-    const n = pastedLines(pastedText).length;
+    const starts = pastedLines(pastedText).map((l) => l.row);
+    const n = starts.length;
+    rows.replaceChildren(...pastedText.split('\n').map((line, i) => {
+      const k = starts.indexOf(i);
+      return h('p', { class: k > 0 ? 'cut' : '' }, k >= 0 && h('i', {}, String(k + 1)), line || '\u200b');
+    }));
     find.textContent = n ? `주소 ${n}곳 찾기` : '주소 찾기';
     find.disabled = !n;
   };
@@ -368,11 +376,14 @@ views.paste = () => {
     input.style.height = '0';
     input.style.height = `${Math.max(100, Math.min(room, Math.max(220, input.scrollHeight + 4)))}px`;
     input.scrollTop = at;
+    rows.style.width = `${input.clientWidth}px`;
+    slide();
   };
+  input.addEventListener('scroll', slide);
   screen.addEventListener('resize', fit);
   input.addEventListener('input', () => { count(); fit(); });
   count();
-  return { view: [head('여러 주소 한 번에 등록하기', 'order', false), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '한 줄에 한 곳씩 넣어 주세요.'), input, h('div', { style: 'padding:12px 0 16px' }, find))],
+  return { view: [head('여러 주소 한 번에 등록하기', 'order', false), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '번호 하나가 한 곳이에요. 다음 곳은 줄을 바꿔 쓰세요.'), h('div', { class: 'lines' }, h('div', { class: 'lines-back', 'aria-hidden': 'true' }, rows), input), h('div', { style: 'padding:12px 0 16px' }, find))],
     after: () => { fit(); if (!pastedText) input.focus(); } };
 };
 async function findOne(text) {

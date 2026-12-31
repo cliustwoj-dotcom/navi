@@ -112,17 +112,19 @@ const LABEL = /^(상차지?|픽업지?|출발지?|하차지?|배송지?|도착�
 export function pastedLines(text) {
   const lines = [];
   let label = null; // 앞말만 있는 줄은 다음 줄에 붙인다
-  for (const raw of text.split(/\r?\n/)) {
+  let from = null; // 그 앞말이 있던 줄
+  for (const [row, raw] of text.split(/\r?\n/).entries()) {
     let line = raw.replace(/^[\s\-•·*▶■●○[(]+/, '').replace(/^(?:\d{1,2}\s*[.)]|[①-⑳])\s*/, '').trim();
     const found = line.match(LABEL);
     if (found) {
       label = /^[상픽출]/.test(found[1]) ? 'P' : 'D';
+      from = row;
       line = line.slice(found[0].length).trim();
     }
     line = line.replace(/(?<![\d-])(?:\+82[-. ]?\d{1,2}|0\d{1,2})[-. ]?\d{3,4}[-. ]?\d{4}(?!\d)/g, '').replace(/\s+/g, ' ').trim(); // 전화번호
     if (!/[가-힣A-Za-z]/.test(line)) continue;
-    lines.push({ text: line, kind: label });
-    label = null;
+    lines.push({ text: line, kind: label, row: from ?? row });
+    label = from = null;
   }
   return lines;
 }

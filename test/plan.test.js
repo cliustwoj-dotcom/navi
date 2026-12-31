@@ -193,6 +193,7 @@ test('붙여 넣은 글을 한 줄에 한 곳씩 나눈다', () => {
   assert.deepEqual(read('상차: 대상 광주사업장\n하차1: 서평7길 19\n하차 2) 회암길 21-15'), ['P 대상 광주사업장', 'D 서평7길 19', 'D 회암길 21-15']);
   assert.deepEqual(read('[상차]\n하남산단로 1\n1. 신금로 12 010-1234-5678\n② 신구길 5\n010-1111-2222\n---'), ['P 하남산단로 1', '- 신금로 12', '- 신구길 5']);
   assert.deepEqual(read('출발역\n배송센터'), ['- 출발역', '- 배송센터']);
+  assert.deepEqual(pastedLines('[상차]\n하남산단로 1\n010-1111-2222\n\n신구길 5').map((l) => l.row), [0, 4]);
   assert.equal(addressIn('광양읍 서평7길 19 3박스, 조심히'), '광양읍 서평7길 19');
   assert.equal(addressIn('하남산단8번로 177-15 2층'), '하남산단8번로 177-15');
   assert.equal(addressIn('신금로 12'), null);

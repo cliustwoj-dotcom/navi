@@ -168,6 +168,13 @@ label.name { display: block; margin: 14px 0 6px; font-size: 15px; font-weight: 7
 .item .shops { display: block; padding: 2px 0; font-size: 16px; }
 .install[hidden] { display: none; }
 .install .btn { width: 100%; margin-top: 10px; }
+.lines { position: relative; border-radius: 12px; background: #fff; }
+.lines .field { position: relative; padding: 10px 8px 10px 27px; background: none; line-height: 1.75; resize: none; }
+.lines-back { position: absolute; inset: 1.5px; overflow: hidden; border-radius: 11px; pointer-events: none; }
+.lines-back > div { padding: 10px 0; }
+.lines-back p { position: relative; margin: 0; padding: 0 8px 0 27px; color: transparent; font-size: 18px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: break-word; }
+.lines-back .cut { box-shadow: 0 -1px #dfe4eb; }
+.lines-back i { position: absolute; left: 0; width: 22px; color: var(--pick); font-size: 14px; font-style: normal; font-weight: 700; line-height: 31.5px; text-align: right; }
 select.field { font-family: inherit; font-weight: 700; color: inherit; }
 
 /* 갤럭시 S23 FE(가로 360)처럼 폭이 좁은 화면: 양옆 여백을 줄여 주소와 시간에 자리를 더 준다. */
