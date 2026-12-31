@@ -23,6 +23,7 @@ const DEFAULTS = {
   garage: null,
   garageText: '',
   autoOpen: true,
+  splash: { on: true, photo: null }, // 앱을 열 때 보여 주는 사진. 이 휴대폰 안에만 둔다
   tmapVia: null, // 고른 길까지 TMAP에 넘기는 방법. 휴대폰에서 시험해 맞았을 때만 정한다
   orders: [],
   plan: null, // 지금 운행 중인 경로
@@ -137,7 +138,7 @@ export const deletePhoto = (id) => photoStore('readwrite', (s) => s.delete(id));
 // ---- 백업 ---- (TMAP 키는 넣지 않는다)
 export async function makeBackup() {
   const photos = {};
-  for (const id of state.orders.flatMap((o) => o.stops.flatMap((s) => s.photos))) {
+  for (const id of [...state.orders.flatMap((o) => o.stops.flatMap((s) => s.photos)), state.splash.photo].filter(Boolean)) {
     const data = await getPhoto(id).catch(() => null);
     if (data) photos[id] = data;
   }
@@ -154,6 +155,6 @@ export async function restoreBackup(text) {
   for (const [id, photo] of Object.entries(data.photos ?? {})) {
     if (typeof photo === 'string' && photo.startsWith('data:image/')) await putPhoto(id, photo);
   }
-  Object.assign(state, merge(data.state), { plan: null });
+  Object.assign(state, merge(data.state), { plan: null, splash: data.state.splash ?? state.splash });
   if (!save()) throw new Error('이 브라우저에 저장할 수 없어요.');
 }
