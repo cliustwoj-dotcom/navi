@@ -787,7 +787,7 @@ const nameTags = (rows, day) => {
 // 확정한 뒤에는 그 구간에서 고른 길을 적는다.
 const wayName = (way) => (way.road !== 'toll' ? '무료' : way.fare === 0 ? '빠른 길' : '유료');
 const guideName = (way) => (way.road === 'toll' ? '최소시간' : '무료도로'); // TMAP 앱의 경로 이름
-const openTmap = (place, way) => tmapLink(place, navigator.userAgent, { road: way?.road, via: state.tmapVia, key: getKey() });
+const openTmap = (place, way) => tmapLink(place, navigator.userAgent, { road: way?.road, key: getKey() });
 const wayText = (way) => (!way || way.road === 'same' ? '' : `${wayName(way)}${way.fare ? ` ${won(way.fare)}` : ''}`);
 // 한 줄로 줄인 이름. 누르면 다 보인다.
 const nameOf = (name) => h('b', { class: 'name', onclick: unfold }, name);
@@ -948,7 +948,7 @@ views.drive = () => {
       next && h('div', { class: 'item' }, h('span', { class: 'grow' }, h('small', null, '그다음 ', nameTags(rows, plan.day)(next.stop), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
-        wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), state.tmapVia ? `TMAP에 ${guideName(way)} 경로로 넘겨요. 다르면 바꿔 주세요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
+        wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), getKey() ? `TMAP이 ${guideName(way)} 길로 열려요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
         h('a', { class: 'btn go big', href: openTmap(stop.place, way) }, 'TMAP으로 안내'),
         h('div', { class: 'small-big' }, file, btn([icon('camera'), stop.photos.length ? `사진 ${stop.photos.length}장` : '사진 (선택)'], 'big', () => { shooting = true; file.click(); }, { style: 'font-size:16px;padding:8px 4px;gap:6px' }),
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
@@ -976,7 +976,7 @@ async function complete() {
   render();
   if (!next || !state.autoOpen || plan.practice) return;
   const open = () => { location.href = openTmap(next.stop.place, next.way); };
-  if (state.tmapVia || !wayText(next.way)) return open();
+  if (getKey() || !wayText(next.way)) return open();
   // TMAP이 바로 열리면 어느 길을 골랐는지 볼 틈이 없어 잠깐 보여 준 뒤에 연다.
   const mine = run;
   toast(`다음 구간: ${wayText(next.way)}. TMAP에서 "${guideName(next.way)}" 고르기`);
@@ -996,7 +996,7 @@ function finished(plan) {
   return { view: [head('운행 완료', 'home'), h('div', { class: 'body' },
     h('div', { class: 'wait' }, h('h1', null, rest ? '이 경로를 모두 마쳤어요' : '오늘 운행을 모두 마쳤어요'), h('p', { class: 'sub' }, rest ? `경로에 없는 곳이 ${rest}곳 남아 있어요.` : '수고하셨어요. 기록은 달력에서 볼 수 있어요.')),
     plan.undo && h('div', { style: 'text-align:center' }, link('방금 완료 취소', undo)),
-    h('div', { class: 'foot' }, plan.end && h('a', { class: 'btn go', href: tmapLink(plan.end) }, isGarage(plan.end) ? '차고지로 TMAP 안내' : '도착지로 TMAP 안내'),
+    h('div', { class: 'foot' }, plan.end && h('a', { class: 'btn go', href: openTmap(plan.end, finish()?.way) }, isGarage(plan.end) ? '차고지로 TMAP 안내' : '도착지로 TMAP 안내'),
       btn('운행 마치기', 'main', () => { state.plan = null; persist(); go('home'); })))] };
 }
 views.list = () => {
@@ -1198,17 +1198,6 @@ views.key = () => {
 };
 
 // TMAP이 고른 길까지 받는지 휴대폰에서 눌러 보는 화면. 맞게 열린 방법을 고르면 그때부터 운행에 쓴다.
-const TEST_PLACE = { name: '대전역', lat: 36.3323, lon: 127.4342 };
-views.tmaptest = () => {
-  const open = (via, road, text) => h('a', { class: 'btn', href: tmapLink(TEST_PLACE, navigator.userAgent, { via, road, key: getKey() }) }, text);
-  const way = (via, title, off) => section(title, off, !off && [
-    h('div', { class: 'two' }, open(via, 'free', '무료도로 열기'), open(via, 'toll', '최소시간 열기')),
-    h('button', { type: 'button', class: 'pick', style: 'width:100%;margin-top:10px', 'aria-pressed': String(state.tmapVia === via), onclick: () => { state.tmapVia = state.tmapVia === via ? null : via; persist(); keepScroll(); } }, state.tmapVia === via ? '이 방법을 쓰고 있어요' : '둘 다 맞게 열렸어요')]);
-  return { view: [head('TMAP 연결 시험', 'settings'), h('div', { class: 'body', style: 'padding-bottom:32px' },
-    h('p', { class: 'sub' }, '단추를 누르면 TMAP이 대전역 가는 길을 열어요. TMAP에서 누른 것과 같은 경로가 골라져 있는지 봐 주세요. 확인한 뒤에는 안내를 끄고 돌아오면 돼요.'),
-    way('web', '무료, 유료까지 넘기기', !getKey() && 'TMAP 키를 넣어야 시험할 수 있어요.'),
-    h('p', { class: 'note' }, '두 단추가 모두 맞게 열렸을 때만 "둘 다 맞게 열렸어요"를 눌러 주세요. 안 맞으면 누르지 말고 그대로 두세요.'))] };
-};
 views.settings = () => {
   const spec = (({ drive, cab }) => `봉고3 ${drive} ${cab}`)(MODELS.find((m) => m.id === state.vehicle.model) ?? MODELS[0]);
   const line = (title, value, onclick) => h('button', { type: 'button', class: 'item', style: 'min-height:66px', onclick }, h('span', { class: 'grow' }, h('b', null, title), h('small', null, value)), icon('right'));
@@ -1217,12 +1206,11 @@ views.settings = () => {
     line('내 차', `${spec}, 유료도로는 ${state.toll.limit}분 이상 빠르면 추천`, () => go('car')),
     line('TMAP 키', getKey() ? '저장됨' : '없음, 연습 중', () => go('key')),
     line('차고지', state.garage?.name ?? '정하지 않음', () => { settingUp = false; go('garage'); }),
-    line('TMAP에 무료, 유료 넘기기', state.tmapVia ? '사용 중' : '시험해 보고 켜기', () => go('tmaptest')),
     canInstall() && line('홈 화면에 추가', '앱처럼 아이콘으로 열기', install),
     window.top === window && line('사용법', '그림으로 보는 설치와 사용 방법', () => { location.href = 'guide.html'; }),
     line('통행료 할인 팁', '출퇴근 할인과 심야할인', () => go('tips')),
     section('완료하면 TMAP 바로 열기', '완료를 누르면 다음 장소 안내로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.autoOpen, (v) => { state.autoOpen = v; })),
-    section('시작 그림', '앱을 켤 때 응원 그림을 2초 보여 줘요. 누르면 바로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.opening, (v) => { state.opening = v; })),
+    section('시작 그림', '앱을 켤 때 응원 그림을 3초 보여 줘요. 누르면 바로 넘어가요.', picks([['켜기', true], ['끄기', false]], state.opening, (v) => { state.opening = v; })),
     section('백업', '주문과 사진은 이 휴대폰에만 있어요. 가끔 백업해 두세요. TMAP 키는 넣지 않아요.', h('div', { class: 'two' }, file, btn('백업 저장', '', backup), btn('백업 불러오기', '', () => file.click()))))] };
 };
 async function backup() {

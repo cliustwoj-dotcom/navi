@@ -24,7 +24,6 @@ const DEFAULTS = {
   garageText: '',
   autoOpen: true,
   opening: true, // 켤 때 응원 그림을 보여 줄지
-  tmapVia: null, // 고른 길까지 TMAP에 넘기는 방법. 휴대폰에서 시험해 맞았을 때만 정한다
   orders: [],
   plan: null, // 지금 운행 중인 경로
   plans: {}, // 미리 짜 둔 날짜별 경로
@@ -57,7 +56,7 @@ function load() {
 
 export const state = load();
 save(); // 지난 거리를 휴대폰에서도 바로 지운다
-if (state.tmapVia !== 'web') state.tmapVia = null; // 시험에서 안 맞은 방법
+delete state.tmapVia; // 예전에 시험해 보고 켜던 설정. 지금은 늘 넘긴다
 
 export function save() {
   try {

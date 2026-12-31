@@ -41,7 +41,7 @@ export const SCENES = [
 ];
 
 const LAST = 'navi.scene';
-const SHOW = 2000;
+const SHOW = 3000;
 
 // 바로 전에 나온 그림을 빼고 아무거나 하나 고른다.
 function nextScene() {
@@ -53,7 +53,7 @@ function nextScene() {
   return SCENES[pick];
 }
 
-// 2초 뒤에 저절로 사라지고, 누르면 바로 사라진다.
+// 3초 뒤에 저절로 사라지고, 누르면 바로 사라진다.
 export function showSplash() {
   const { say, by, ink, sign, art } = nextScene();
   const now = new Date();
