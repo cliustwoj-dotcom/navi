@@ -71,6 +71,30 @@ const tail = (text) => { const parts = (text ?? '').trim().split(/\s+/); return 
 
 const flat = (text) => text.replace(/\s/g, '');
 
+// 찾은 곳이 친 글과 정말 같은 곳인지. TMAP은 없는 주소를 치면 비슷한 다른 곳을 주기도 해서, 다르면 넣기 전에 물어본다.
+// 주소는 도로명(또는 동, 리)과 번호가 똑같고 앞에 적은 시군구, 읍면도 맞아야 한다. 상호는 친 낱말이 모두 들어 있어야 한다.
+export const isAddress = (text) => /[가-힣\d](?:로|길|동|리|가)\s*\d/.test(text);
+export function sameAs(text, p) {
+  const where = flat([p.region, p.addr].filter(Boolean).join(' '));
+  if (!isAddress(text) && !/[가-힣](?:로|길)$/.test(text.trim())) {
+    const all = flat(p.name) + where;
+    return flat(text).includes(flat(p.name)) || text.split(/\s+/).filter(Boolean).every((word) => all.includes(word));
+  }
+  return p.tags.some((t) => {
+    const letters = [...t].map((c) => c.replace(/[^가-힣\w]/g, '\\$&')).join('\\s*');
+    const found = text.match(new RegExp(`${letters}(?:-0)?(?!\\s*번?길)(?![\\d-])`));
+    if (!found) return false;
+    const before = text.slice(0, found.index);
+    const stuck = before.match(/[가-힣\d]*$/)[0]; // 띄어 쓰지 않고 붙여 친 앞부분. "옥곡면신금로12"의 "옥곡면"
+    if (stuck && !where.includes(stuck)) return false;
+    return before.slice(0, before.length - stuck.length).split(/[\s,]+/).every((word) => {
+      if (!/[가-힣][시군구읍면]$/.test(word) || /^(특별|광역|특별자치)시$/.test(word)) return true;
+      const stem = word.replace(/(?:특별자치|특별|광역)?[시군구읍면]$/, '');
+      return where.includes(word) || (/시$/.test(word) && stem.length > 1 && where.includes(stem));
+    });
+  });
+}
+
 // 주소 검색과 장소 검색에 함께 나온 같은 곳을 하나로 합친다. 주소 한 줄에는 그곳의 상호를 모아 shops로 붙인다.
 // 상호로 찾을 때는 한 건물의 다른 가게를 따로 남긴다.
 export function mergeSame(places) {
@@ -81,13 +105,14 @@ export function mergeSame(places) {
       kept.push({ ...p, shops: [...(p.shops ?? [])] });
       continue;
     }
+    same.sure ||= p.sure;
     if (!same.exact) continue;
     for (const name of p.exact ? p.shops : [p.name]) {
       const isAddress = flat(name) === flat(same.name) || [...same.tags, ...p.tags].some((t) => flat(name).endsWith(t));
       if (name && !isAddress && !same.shops.includes(name)) same.shops.push(name);
     }
   }
-  return kept.map(({ name, addr, lat, lon, shops }) => ({ name, addr, lat, lon, shops }));
+  return kept.map(({ name, addr, lat, lon, shops, sure }) => ({ name, addr, lat, lon, shops, sure: Boolean(sure) }));
 }
 
 const number = (v) => (Number(v) > 0 ? Number(v) : null);
@@ -111,6 +136,7 @@ async function searchPois(key, text, phone = false) {
   return (data?.searchPoiInfo?.pois?.poi ?? []).map((p) => ({
     name: p.name,
     addr: poiAddress(p),
+    region: [p.upperAddrName, p.middleAddrName, p.lowerAddrName, p.detailAddrName].filter(Boolean).join(' '),
     lat: number(p.frontLat) ?? number(p.noorLat),
     lon: number(p.frontLon) ?? number(p.noorLon),
     tags: [tail(p.newAddressList?.newAddress?.[0]?.fullAddressRoad), tag(p.detailAddrName || p.lowerAddrName, [p.firstNo, p.secondNo].filter((v) => v && v !== '0').join('-'))].filter(Boolean),
@@ -126,10 +152,11 @@ async function searchAddress(key, text) {
     const line = (...parts) => parts.flat().filter(Boolean).join(' ');
     const lot = line(area, dong, c.bunji);
     const road = c.newRoadName ? line(area, c.newRoadName, c.newBuildingIndex) : lot;
-    const byLot = dong.length && c.bunji && flat(text).endsWith(flat(`${dong.at(-1)}${c.bunji}`).replace(/-0$/, ''));
+    const byLot = dong.length && c.bunji && /[동리가]\s*\d+(?:-\d+)?\s*$/.test(text);
     return {
       name: byLot ? line(c.eup_myun, dong, c.bunji) : shortAddr(road),
       addr: road,
+      region: line(area, dong, c.adminDong),
       lat: number(c.newLat) ?? number(c.lat),
       lon: number(c.newLon) ?? number(c.lon),
       tags: [tag(c.newRoadName, c.newBuildingIndex), tag(c.ri || c.legalDong, c.bunji)].filter(Boolean),
@@ -147,7 +174,7 @@ export async function searchPlaces(key, text) {
       if (error.status === 400) return []; // 없는 번호
       throw error;
     });
-    return mergeSame(found.filter((p) => p.lat && p.lon));
+    return mergeSame(found.filter((p) => p.lat && p.lon).map((p) => ({ ...p, sure: true })));
   }
   const jobs = [searchPois(key, text)];
   if (/\d/.test(text)) jobs.unshift(searchAddress(key, text));
@@ -156,7 +183,8 @@ export async function searchPlaces(key, text) {
   // 주소를 못 찾으면 400을 주기도 하므로, 결과가 하나도 없을 때만 장소 검색의 오류를 알린다.
   const poi = results.at(-1);
   if (!found.length && poi.status === 'rejected') throw poi.reason;
-  return mergeSame(found);
+  // 친 글과 똑같은 곳을 맨 앞에 둔다.
+  return mergeSame(found.map((p) => ({ ...p, sure: sameAs(text, p) }))).sort((a, b) => b.sure - a.sure);
 }
 
 // 모든 장소 사이의 이동 시간(초)과 거리(m). 못 구한 칸은 null이다.

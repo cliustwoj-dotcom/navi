@@ -3,7 +3,7 @@ import { addressIn, haversine, pastedLines, pickupsFirst } from './plan.js';
 import { fastest, guessTime, pickedRoute, sameRoad, setMode, fillDistances, HERE, pickupDistance, startPlanned, compareRoutes, confirmPlan, findOrders, finish, MAX_STOPS, NeedStart, pendingOf, remaining, schedule, setStart, stopsOf } from './route.js';
 import { dayKey, deletePhoto, getKey, getPhoto, LOAD_HEIGHT, makeBackup, MODELS, newId, ordersOn, putPhoto, restoreBackup, save, setKey, state, vehicleSpec, plenty, usedToday } from './store.js';
 import { showSplash } from './splash.js';
-import { phoneIn, searchPlaces, tmapLink } from './tmap.js';
+import { phoneIn, isAddress, searchPlaces, tmapLink } from './tmap.js';
 import { ask, clock, closeBigMap, closeSheet, drawMap, dropMap, duration, h, icon, km, openSheet, toast, won } from './ui.js';
 
 const app = document.getElementById('app');
@@ -114,7 +114,12 @@ const head = (title, back, clocked = true) => h('header', { class: 'head' },
   h('h1', null, title), clocked && clockBox());
 // height: 가장 클 때의 높이, rest: 지도 말고 한 화면에 함께 보여야 하는 것들의 높이. 주소창 때문에 화면이 짧으면 지도가 줄어든다.
 const mapBox = (height, rest) => h('div', { class: 'map', style: `height:clamp(80px,calc(100dvh - ${rest}px),${height}px)`, role: 'button', tabindex: 0, 'aria-label': '지도 크게 보기' });
-const pinsOf = (rows, offset = 0) => rows.map((r, i) => ({ ...r.stop.place, kind: r.stop.kind, label: i + 1 + offset }));
+// 지도와 목록의 번호. 픽업은 늘 0번이고 배송만 들르는 순서대로 1번부터 센다. from: 이미 완료한 배송 수
+const numbers = (stops, from = 0) => stops.map((s) => (s.kind === 'P' ? '0' : String(++from)));
+const pinsOf = (rows, day) => {
+  const no = numbers(rows.map((r) => r.stop), doneDrops(day));
+  return rows.map((r, i) => ({ ...r.stop.place, kind: r.stop.kind, label: no[i] }));
+};
 
 // ---- 1 오늘 ----
 let picked = null; // 오늘 화면에서 고른 요일
@@ -387,11 +392,23 @@ views.paste = () => {
   return { view: [head('여러 주소 한 번에 등록하기', 'order', false), h('div', { class: 'body' }, h('p', { class: 'sub', style: 'padding-bottom:10px' }, '번호 하나가 한 곳이에요. 다음 곳은 줄을 바꿔 쓰세요.'), h('div', { class: 'lines' }, h('div', { class: 'lines-back', 'aria-hidden': 'true' }, rows), input), h('div', { style: 'padding:12px 0 16px' }, find))],
     after: () => { fit(); if (!pastedText) input.focus(); } };
 };
+// 한 줄에 맞는 곳. sure가 거짓이면 비슷하기만 한 곳이라 직접 확인해야 한다.
 async function findOne(text) {
-  if (!getKey()) return PRACTICE_PLACES.find((p) => text.replace(/\s/g, '').includes(p.name)) ?? null;
+  if (!getKey()) {
+    const place = PRACTICE_PLACES.find((p) => text.replace(/\s/g, '').includes(p.name));
+    return place ? { ...place, sure: true } : null;
+  }
   const address = addressIn(text);
-  const [place] = await searchPlaces(getKey(), text);
-  return place ?? (address ? (await searchPlaces(getKey(), address))[0] : null) ?? null;
+  // 똑같은 이름이 멀리 떨어진 여러 곳에 있으면 어디인지 알 수 없으니 이것도 직접 고르게 한다.
+  const pick = (found) => {
+    const [first] = found;
+    const many = first?.sure && found.some((p) => p.sure && haversine(p, first) > 5000);
+    return first && { ...first, sure: first.sure && !many, many };
+  };
+  const place = pick(await searchPlaces(getKey(), text));
+  if (place?.sure || !address) return place ?? null;
+  const again = pick(await searchPlaces(getKey(), address));
+  return again?.sure ? again : place ?? again ?? null;
 }
 const tidy = (p) => p && { name: p.shops?.length === 1 ? `${p.name} (${p.shops[0]})` : p.name, addr: p.addr, lat: p.lat, lon: p.lon };
 async function findPasted(button) {
@@ -406,7 +423,9 @@ async function findPasted(button) {
   const next = async () => {
     for (let r = todo.shift(); r && !stopped; r = todo.shift()) {
       try {
-        r.place = tidy(await findOne(r.text));
+        const found = await findOne(r.text);
+        r[found?.sure ? 'place' : 'maybe'] = tidy(found);
+        r.many = found?.many;
       } catch (error) {
         if ([0, 401, 403, 429].includes(error.status)) stopped = error;
       }
@@ -444,16 +463,19 @@ views.found = () => {
   const isFar = farOff(rows);
   const setPickup = (i) => { rows.forEach((r, k) => { r.kind = k === i ? 'P' : 'D'; }); keepScroll(); };
   const seg = (name, on, onclick, cls = '') => h('button', { type: 'button', class: `leg ${cls}`, 'aria-pressed': String(on), onclick }, name);
-  const search = (r) => { target = { title: '장소 찾기', back: 'found', text: r.text, note: '누른 곳이 목록에 들어가요.', set: (place) => { r.place = place; } }; go('search'); };
+  const search = (r) => { target = { title: '장소 찾기', back: 'found', text: r.text, note: '누른 곳이 목록에 들어가요.', set: (place) => { r.place = place; r.maybe = null; } }; go('search'); };
   const drop = (r) => { rows.splice(rows.indexOf(r), 1); if (rows.length) keepScroll(); else go('paste'); };
   const row = (r, i) => h('div', { class: 'got' },
     h('button', { type: 'button', class: 'who', 'aria-label': `${r.place?.name ?? r.text} 바꾸기`, onclick: () => search(r) },
-      h('b', { class: 'cut' }, r.place?.name ?? r.text), h('span', { class: `cut ${r.place ? 'sub' : 'warn'}` }, r.place ? r.place.addr : '못 찾았어요. 눌러서 찾기'),
+      h('b', { class: r.place ? 'cut' : null }, r.place?.name ?? r.text), h('span', { class: `cut ${r.place ? 'sub' : 'warn'}` }, r.place ? r.place.addr : r.maybe ? (r.many ? '이름이 같은 곳이 여러 곳이에요' : '똑같은 주소가 없어요') : '못 찾았어요. 눌러서 찾기'),
+      !r.place && r.maybe && h('span', { class: 'cut' }, '혹시 ', h('b', null, r.maybe.name)),
+      !r.place && r.maybe && h('span', { class: 'cut sub' }, r.maybe.addr),
       r.place && isFar(r.place) && h('span', { class: 'warn' }, '다른 곳과 멀어요. 주소를 확인하세요')),
-    !r.place ? link('빼기', () => drop(r))
+    !r.place ? h('div', { class: 'maybe' }, r.maybe && h('button', { type: 'button', class: 'chip', onclick: () => { r.place = r.maybe; r.maybe = null; keepScroll(); } }, '맞아요'), link('빼기', () => drop(r)))
       : !pickup.doneAt && h('div', { class: 'seg', role: 'group', 'aria-label': r.place.name }, seg('픽업', r.kind === 'P', () => setPickup(i), 'P'), seg('배송', r.kind === 'D', () => { if (r.kind === 'P') setPickup(-1); }, 'D')));
   const hint = pickup.doneAt ? '픽업을 마친 주문이라 모두 배송으로 넣어요.' : at < 0 ? (pickup.place ? `픽업은 지금처럼 ${pickup.place.name}이에요.` : '픽업 없이 배송만 넣어요. 픽업은 다음 화면에서 넣을 수 있어요.')
     : pickup.place ? `지금 픽업(${pickup.place.name})이 바뀌어요.` : '픽업은 한 곳만 고를 수 있어요.';
+  const unsure = rows.filter((r) => !r.place && r.maybe).length;
   const put = () => {
     const { stops } = editing.order;
     for (const r of got) {
@@ -468,6 +490,7 @@ views.found = () => {
   return { view: [head(`찾은 주소 ${got.length}곳`, 'paste'), h('div', { class: 'body' },
     !pickup.doneAt && h('div', { class: 'seg', role: 'group', 'aria-label': '한 번에 정하기', style: 'margin:4px 0 10px' }, seg('첫 줄만 픽업', at === 0, () => setPickup(0)), seg('모두 배송', at < 0, () => setPickup(-1))),
     h('p', { class: 'sub', style: 'padding-bottom:10px' }, hint, h('br'), '주소가 다르면 눌러서 바꾸세요.'),
+    unsure > 0 && h('p', { class: 'note warn', style: 'margin-bottom:10px' }, `확인할 주소가 ${unsure}곳 있어요. 맞으면 "맞아요"를, 아니면 주소를 눌러 다시 찾으세요.`),
     rows.map(row),
     h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('다시 넣기', '', () => go('paste')), btn(got.length < rows.length ? `찾은 ${got.length}곳만 넣기` : '주문서에 넣기', 'main', put, { disabled: !got.length }))))] };
 };
@@ -502,7 +525,7 @@ views.search = () => {
     list.replaceChildren(h('p', { class: 'sub' }, '찾는 중이에요…'));
     try {
       const found = await searchPlaces(getKey(), text);
-      if (mine === turn) show(found, found.length ? '' : phoneIn(text) ? '이 번호로 등록된 곳이 없어요. 주소나 상호로 찾아 보세요.' : '찾은 곳이 없어요. 도로명 주소나 다른 이름으로 찾아 보세요.');
+      if (mine === turn) show(found, found.length ? (isAddress(text) && !found[0].sure ? '똑같은 주소가 없어요. 비슷한 곳이니 확인하고 고르세요.' : '') : phoneIn(text) ? '이 번호로 등록된 곳이 없어요. 주소나 상호로 찾아 보세요.' : '찾은 곳이 없어요. 도로명 주소나 다른 이름으로 찾아 보세요.');
     } catch (error) {
       if (mine === turn) list.replaceChildren(h('p', { class: 'warn' }, error.message));
     }
@@ -718,7 +741,7 @@ views.compare = () => {
     if (!split) return null;
     const [f, t] = [free.legs[i], toll.legs[i]];
     if (picks[i] === 'same') return { side: f.distance > 0 && `${duration(f.time)}${f.fare ? `, ${won(f.fare)}` : ''}` };
-    const pick = (id, leg, name) => h('button', { type: 'button', class: 'leg', 'aria-pressed': String(picks[i] === id), 'aria-label': `${i + 1 + doneCount(draft.base.day)}번째 구간 ${name} ${duration(leg.time)} 통행료 ${won(leg.fare)}`,
+    const pick = (id, leg, name) => h('button', { type: 'button', class: 'leg', 'aria-pressed': String(picks[i] === id), 'aria-label': `${i + 1}번째 구간 ${name} ${duration(leg.time)} 통행료 ${won(leg.fare)}`,
       onclick: () => { picks[i] = id; board.mode = 'own'; keepScroll(); } }, h('span', null, `${name} ${duration(leg.time)}`), leg.fare > 0 && h('span', null, won(leg.fare)));
     return { below: h('div', { class: 'seg' }, pick('free', f, f.fare > 0 ? '무료 우선' : '무료'), pick('toll', t, t.fare > 0 ? '유료' : '빠른 길')) };
   };
@@ -760,7 +783,7 @@ views.compare = () => {
       draft.base.gaps > 0 && h('p', { class: 'note' }, '일부 구간은 도로 시간을 받지 못해 직선거리로 어림했어요. 순서가 조금 달라질 수 있어요.'),
       h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('순서 바꾸기', '', () => { moved = draft.sequence.slice(); go('reorder'); }), btn(ahead ? '이 경로로 저장' : '이 경로로 확정', 'main', confirm)))),
   ];
-  return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me', label: '출' }, ...pinsOf(rows, doneCount(draft.base.day)), ...finishPin(end)], route.line, sortBar) };
+  return { view, after: () => drawMap(box, [{ ...draft.base.start, kind: 'me', label: '출' }, ...pinsOf(rows, draft.base.day), ...finishPin(end)], route.line, sortBar) };
 };
 // 픽업에서 잰 도로 거리. 못 받았으면 어림값 대신 못 받았다고 적는다.
 const kmTag = (stop) => {
@@ -798,22 +821,23 @@ const placeRow = ({ no, look, name, info, time, late, side, below }) => h('div',
     h('div', { class: 'between' }, nameOf(name), h('span', { class: 'sub' }, side || ''))]
     : [h('div', { class: 'between' }, nameOf(name), h('b', null, clock(time))), side && h('div', { class: 'between sub' }, h('span'), h('span', null, side))], below);
 // leg(i): i번 구간의 { side: 오른쪽에 적을 것, below: 아래에 놓을 것 }. 없으면 확정한 경로에서 고른 길을 적는다.
-// 완료한 곳을 끝낸 순서대로. 남은 곳의 번호는 그 뒤로 이어진다. 출발 전에 이미 실은 픽업은 들른 순서가 없어 번호가 없다.
+// 완료한 곳을 끝낸 순서대로. 남은 배송의 번호는 그 뒤로 이어진다.
 const finishedStops = (day) => {
-  let no = 0;
   const turns = {};
-  return stopsOf(day).filter((s) => s.doneAt).sort((a, b) => a.doneAt - b.doneAt).map((stop) => {
+  const list = stopsOf(day).filter((s) => s.doneAt).sort((a, b) => a.doneAt - b.doneAt);
+  const no = numbers(list);
+  return list.map((stop, i) => {
     const drops = stopsOf(day).filter((s) => s.kind === 'D' && s.orderId === stop.orderId).length;
     const turn = stop.kind === 'D' ? (turns[stop.orderId] = (turns[stop.orderId] ?? 0) + 1) : 0;
-    return { stop, no: stop.loaded ? '' : ++no, tag: `${KIND[stop.kind]} ${stop.order.no}${turn && drops > 1 ? `-${turn}` : ''}` };
+    return { stop, no: no[i], tag: `${KIND[stop.kind]} ${stop.order.no}${turn && drops > 1 ? `-${turn}` : ''}` };
   });
 };
-const doneCount = (day) => finishedStops(day).filter((d) => d.no).length;
-const doneRows = (day) => finishedStops(day).map(({ stop, no, tag }) => placeRow({ no: String(no || '✓'), look: 'off', name: stop.place.name, info: h('b', { class: stop.kind }, tag), time: new Date(stop.doneAt), side: h('b', { class: 'done' }, '✓ 완료') }));
+const doneDrops = (day) => stopsOf(day).filter((s) => s.kind === 'D' && s.doneAt).length;
+const doneRows = (day) => finishedStops(day).map(({ stop, no, tag }) => placeRow({ no, look: 'off', name: stop.place.name, info: h('b', { class: stop.kind }, tag), time: new Date(stop.doneAt), side: h('b', { class: 'done' }, '✓ 완료') }));
 const stopRows = (rows, day, leg) => {
-  const from = doneCount(day);
+  const no = numbers(rows.map((r) => r.stop), doneDrops(day));
   const tag = nameTags(rows, day);
-  return rows.map((r, i) => placeRow({ no: String(i + 1 + from), look: r.stop.kind, name: r.stop.place.name, info: [tag(r.stop), kmTag(r.stop)].flat(), time: r.arrival, late: r.late, ...(leg ? leg(i) : { side: wayText(r.way) }) }));
+  return rows.map((r, i) => placeRow({ no: no[i], look: r.stop.kind, name: r.stop.place.name, info: [tag(r.stop), kmTag(r.stop)].flat(), time: r.arrival, late: r.late, ...(leg ? leg(i) : { side: wayText(r.way) }) }));
 };
 // 화면이 좁으니 차고지는 이름만, 연습용 출발지는 '현재 위치'로 줄인다.
 const shortName = (place) => (isGarage(place) ? '차고지' : place.name === PRACTICE_START.name ? '현재 위치' : place.name);
@@ -893,7 +917,7 @@ views.planned = () => {
     h('p', { class: 'note' }, isToday ? '계획할 때 받은 시간이에요. "경로 다시 탐색"을 누르면 지금 교통으로 다시 계산해요.' : '그날 이 화면에서 바로 출발하거나, 지금 교통으로 다시 탐색할 수 있어요.'),
     h('div', { class: 'foot' }, isToday && btn('이 경로로 출발', 'go', () => { startPlanned(day); persist(); go('drive', true); }, { disabled: !rows.length }),
       btn('경로 다시 탐색', isToday ? '' : 'main', () => startSearch(day))))],
-  after: () => drawMap(box, [{ ...plan.start, kind: 'me', label: '출' }, ...pinsOf(rows, doneCount(day)), ...finishPin(finish(plan))], plan.line) };
+  after: () => drawMap(box, [{ ...plan.start, kind: 'me', label: '출' }, ...pinsOf(rows, day), ...finishPin(finish(plan))], plan.line) };
 };
 
 // ---- 순서 바꾸기 ----
@@ -904,11 +928,11 @@ views.reorder = () => {
   const swapped = (i) => { const next = moved.slice(); [next[i], next[i + 1]] = [next[i + 1], next[i]]; return next; };
   const can = (i) => i >= 0 && i < moved.length - 1 && pickupsFirst(swapped(i).map(at));
   const move = (i, name, dir) => h('button', { type: 'button', 'aria-label': `${name} ${dir === 'up' ? '위로' : '아래로'}`, disabled: !can(i), onclick: () => { moved = swapped(i); keepScroll(); } }, icon(dir));
-  const from = doneCount(draft.base.day);
+  const no = numbers(moved.map(at), doneDrops(draft.base.day));
   const tag = nameTags(moved.map((i) => ({ stop: at(i) })), draft.base.day);
   return { view: [head('순서 바꾸기', 'compare'), h('div', { class: 'body' },
     h('p', { class: 'sub', style: 'padding-bottom:12px' }, '픽업보다 배송이 앞서는 순서로는 옮길 수 없어요.'),
-    moved.map((id, i) => h('div', { class: 'item', style: 'min-height:66px' }, h('span', { class: 'no' }, String(i + 1 + from)),
+    moved.map((id, i) => h('div', { class: 'item', style: 'min-height:66px' }, h('span', { class: 'no' }, no[i]),
       h('div', { class: 'grow' }, h('div', { style: 'font-size:15px' }, tag(at(id))), h('div', { class: 'b cut' }, at(id).place.name)),
       h('div', { class: 'moves' }, move(i - 1, at(id).place.name, 'up'), move(i, at(id).place.name, 'down')))),
     h('div', { class: 'foot' }, h('div', { class: 'small-big' }, btn('추천 순서로', '', () => { moved = draft.base.orders.best.slice(); render(); }),
@@ -938,7 +962,8 @@ views.drive = () => {
   const total = done + rows.length;
   const all = stopsOf(plan.day);
   // 지도의 번호를 장소 이름 옆에도 똑같이 붙인다.
-  const no = (stop, i) => h('span', { class: `no ${stop.kind}` }, String(done + i));
+  const label = numbers(rows.map((r) => r.stop), doneDrops(plan.day));
+  const no = (stop, i) => h('span', { class: `no ${stop.kind}` }, label[i]);
   const added = pendingOf(plan.day).filter((s) => !plan.stops.includes(s.id)).length;
   const donePins = finishedStops(plan.day).map(({ stop, no }) => ({ ...stop.place, kind: stop.kind, off: true, label: no }));
   // 이름이 두 줄이거나 안내 칸이 더 있으면 그만큼 지도를 줄여, 그다음 장소까지 한 화면에 보이게 한다.
@@ -950,12 +975,12 @@ views.drive = () => {
     box,
     h('div', { class: 'body', style: 'padding-top:14px' },
       h('div', { class: 'between b', style: 'font-size:17px' }, h('span', { class: stop.kind }, `다음 ${KIND[stop.kind]}`), h('span', { style: 'flex:none' }, `${clock(now.arrival)} 도착`)),
-      h('div', { class: 'dest' }, h('div', { class: 'numbered' }, no(stop, 1), h('div', { class: 'place', onclick: unfold }, stop.place.name)), h('div', { class: 'sub' }, stop.place.addr)),
+      h('div', { class: 'dest' }, h('div', { class: 'numbered' }, no(stop, 0), h('div', { class: 'place', onclick: unfold }, stop.place.name)), h('div', { class: 'sub' }, stop.place.addr)),
       now.late > 0 && h('p', { class: 'note warn' }, `${stop.deadline}까지인데 ${now.late}분 늦어요`),
       vehicleSpec(plan.day).loaded && h('p', { class: 'note warn' }, `높이 주의: 짐까지 ${meters(vehicleSpec(plan.day).height)}`),
       stop.memo && h('p', { class: 'note' }, `메모: ${stop.memo}`),
       (plan.stale || added > 0) && h('div', { class: 'note between b' }, added ? `경로에 없는 곳 ${added}곳` : '주문이 바뀌었어요', link('경로 다시 탐색', () => startSearch())),
-      next && h('div', { class: 'item' }, no(next.stop, 2), h('span', { class: 'grow' }, h('small', null, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
+      next && h('div', { class: 'item' }, no(next.stop, 1), h('span', { class: 'grow' }, h('small', null, '그다음 ', h('b', { class: next.stop.kind }, KIND[next.stop.kind]), wayText(next.way) && `, ${wayText(next.way)}`), h('span', { class: 'cut', onclick: unfold }, next.stop.place.name)), h('span', { class: `time${next.late ? ' warn' : ''}` }, clock(next.arrival))),
       plan.undo && h('div', { style: 'text-align:right' }, link('방금 완료 취소', undo)),
       h('div', { class: 'foot' },
         wayText(way) && h('p', { class: 'way' }, h('b', null, `이번 구간: ${wayText(way)}`), getKey() ? `TMAP이 ${guideName(way)} 길로 열려요.` : `TMAP에서 "${guideName(way)}" 경로를 고르세요.`),
@@ -964,7 +989,7 @@ views.drive = () => {
           btn(`${KIND[stop.kind]} 완료`, 'main big', complete)),
         h('div', { class: 'two' }, btn([icon('plus'), '주문 추가'], '', () => newOrder()), btn('전체 순서', '', () => go('list'))))),
   ];
-  return { view, after: () => drawMap(box, [plan.start?.lat && { ...plan.start, kind: 'me', label: '출' }, ...donePins, ...pinsOf(rows, done), ...finishPin(finish())].filter(Boolean), plan.line) };
+  return { view, after: () => drawMap(box, [plan.start?.lat && { ...plan.start, kind: 'me', label: '출' }, ...donePins, ...pinsOf(rows, plan.day), ...finishPin(finish())].filter(Boolean), plan.line) };
 };
 const stopIn = (id) => state.orders.flatMap((o) => o.stops).find((s) => s.id === id);
 // 잘못 누를 수 있어 어느 곳인지 보여 주고 한 번 더 묻는다. 완료하면 바로 TMAP이 열리기 때문이다.

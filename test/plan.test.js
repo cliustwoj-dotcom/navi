@@ -121,14 +121,14 @@ test('주소와 장소 검색에 함께 나온 같은 주소는 하나만 보인
   globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => (url.includes('fullAddrGeo') ? { coordinateInfo: { coordinate } } : { searchPoiInfo: { pois: { poi } } }) });
   try {
     const names = async (text) => (await searchPlaces('k', text)).map((p) => p.name);
-    assert.deepEqual(await names('나무7길19'), ['나무7길 19', '옆집', '먼 곳']);
+    assert.deepEqual(await names('나무7길19'), ['나무7길 19', '먼 곳', '옆집']);
     assert.deepEqual((await searchPlaces('k', '나무7길19'))[0].shops, ['빌라', '가게']);
     poi.unshift(road('광주 북구 나무7길 19', '광주 북구 나무7길 19', 35.17));
     assert.deepEqual((await searchPlaces('k', '나무7길19'))[0].shops, ['빌라', '가게']);
     poi.shift();
     coordinate = [...coordinate, { ...coordinate[0], newLat: '35.17001' }];
-    assert.deepEqual(await names('나무7길19'), ['나무7길 19', '옆집', '먼 곳']);
-    assert.deepEqual(await names('가게'), ['빌라', '가게', '옆집', '먼 곳']);
+    assert.deepEqual(await names('나무7길19'), ['나무7길 19', '먼 곳', '옆집']);
+    assert.deepEqual(await names('가게'), ['가게', '빌라', '옆집', '먼 곳']);
   } finally {
     globalThis.fetch = original;
   }

@@ -45,6 +45,7 @@ a { color: inherit; }
 .got { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .who { flex: 1; min-height: 50px; padding: 0; border: 0; background: none; font-size: 17px; text-align: left; }
 .who span { display: block; font-size: 15px; }
+.maybe { display: grid; gap: 4px; justify-items: center; flex: none; }
 .got .seg { flex: none; width: 132px; margin: 0; }
 .got .leg { min-height: 44px; font-size: 15px; }
 .got .leg.P[aria-pressed=true] { background: var(--pick); color: #fff; }
